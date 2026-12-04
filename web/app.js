@@ -106,13 +106,19 @@ async function loadPipedrive() {
     }
     // Negócio que já existe no HubSpot (migrado) vale o do HubSpot
     const migrated = new Set(data.deals.map((d) => d.pipedrive_id).filter(Boolean));
-    const fresh = rows.filter((r) => !migrated.has(String(r.pipedrive_id)));
+    // Depois da migração para o HubSpot (09/11/2026) vale só o HubSpot: leads criados no Pipedrive
+    // a partir dessa data ficam de fora para não contar em dobro
+    const [cy, cm, cd] = (CFG.PIPEDRIVE_CUTOFF || '2026-11-09').split('-').map(Number);
+    const cutoff = new Date(cy, cm - 1, cd).getTime();
+    const created = (r) => (r._r ? r._r.s0 : new Date(r.created_at).getTime());
+    const beforeCut = rows.filter((r) => created(r) < cutoff);
+    const fresh = beforeCut.filter((r) => !migrated.has(String(r.pipedrive_id)));
     fresh.forEach((r) => (r._src = 'pipedrive'));
     data.deals.push(...fresh);
     indexData();
     pdState = 'ok';
     $('pd-status').textContent = rows.length
-      ? `Pipedrive: ${fmtInt(fresh.length)} negócios de histórico (${fmtInt(rows.length - fresh.length)} já estavam no HubSpot e contam só uma vez)`
+      ? `Pipedrive: ${fmtInt(fresh.length)} negócios criados até ${new Date(cutoff - 1).toLocaleDateString('pt-BR')} (${fmtInt(beforeCut.length - fresh.length)} já estavam no HubSpot e contam só uma vez). A partir de ${new Date(cutoff).toLocaleDateString('pt-BR')} vale só o HubSpot.`
       : 'O histórico do Pipedrive ainda não foi importado (GitHub → Actions → Importar Pipedrive).';
     fillFilters(true);
   } catch (e) {
