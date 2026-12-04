@@ -63,6 +63,10 @@ Precisa ser Super Admin do HubSpot (ou pedir a um).
 - Liberar outra pessoa: `insert into public.allowed_emails (email) values ('...');`
 - Se o sync falhar, o GitHub manda e-mail e o erro aparece no topo do dash.
 
+## Fica no ar sozinho?
+- **Supabase grátis** não expira, mas pausa o projeto depois de 7 dias sem uso do banco. O sync grava no banco todo dia (mesmo quando dá erro no HubSpot, ele registra a tentativa em `sync_runs`), então o projeto não fica parado. Se um dia pausar, o Supabase avisa por e-mail antes e dá para reativar no painel em *Resume project*, sem perder dados.
+- **GitHub** desliga agendamentos de repositório público depois de 60 dias sem commits. O próprio workflow de sync reativa o agendamento a cada execução, então isso não acontece.
+
 ## Como os números são calculados
 **Reservas (Funil de Vendas Yuca)** — o sync lê o histórico de etapas de cada negócio e guarda a 1ª vez que ele chegou em cada marco:
 | Marco | Quando conta |

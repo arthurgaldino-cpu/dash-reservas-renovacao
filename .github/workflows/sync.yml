@@ -9,6 +9,10 @@ concurrency:
   group: sync-hubspot
   cancel-in-progress: false
 
+permissions:
+  contents: read
+  actions: write   # para o passo "manter agendamento ligado"
+
 jobs:
   sync:
     runs-on: ubuntu-latest
@@ -23,3 +27,11 @@ jobs:
           HUBSPOT_TOKEN: ${{ secrets.HUBSPOT_TOKEN }}
           SUPABASE_URL: ${{ secrets.SUPABASE_URL }}
           SUPABASE_SERVICE_KEY: ${{ secrets.SUPABASE_SERVICE_KEY }}
+
+      # Repositório público sem commits por 60 dias tem o agendamento desligado
+      # pelo GitHub. Reativar o workflow todo dia zera essa contagem.
+      - name: Manter agendamento ligado
+        if: always()
+        run: gh api -X PUT "repos/${{ github.repository }}/actions/workflows/sync.yml/enable"
+        env:
+          GH_TOKEN: ${{ github.token }}
