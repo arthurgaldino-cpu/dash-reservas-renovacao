@@ -117,5 +117,13 @@ begin
   end loop;
 end $$;
 
+-- Acesso pela API (Data API): o site lê como "authenticated" (filtrado pelo RLS acima),
+-- o sync escreve como "service_role". Ninguém anônimo lê nada.
+grant usage on schema public to authenticated, service_role;
+grant select on all tables in schema public to authenticated;
+grant all on all tables in schema public to service_role;
+grant usage, select on all sequences in schema public to service_role;
+grant execute on function public.is_allowed() to authenticated;
+
 -- >>> TROQUE pelo seu e-mail (e de quem mais puder ver) <<<
 -- insert into public.allowed_emails (email) values ('seu.email@yuca.live');
