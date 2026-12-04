@@ -123,3 +123,4 @@ td a { color: var(--accent); text-decoration: none; }
 .matrix td.pct.na { color: var(--text-secondary); }
 .matrix tr.total td { font-weight: 600; border-bottom: 2px solid var(--axis); }
 .matrix th.pct { color: var(--text-secondary); font-weight: 400; }
+.filters input[type="date"] { min-width: 150px; color: var(--text-primary); }

@@ -27,10 +27,26 @@ function showError(msg) {
   setTimeout(() => (el.hidden = true), 8000);
 }
 
+const parseDay = (v) => { if (!v) return null; const [y, m, d] = v.split('-').map(Number); return new Date(y, m - 1, d); };
+const ymd = (d) => `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
+
 function periodRange() {
   const v = $('f-period').value;
   const end = new Date();
   let start;
+  if (v === 'custom') {
+    const from = parseDay($('f-from').value), to = parseDay($('f-to').value);
+    if (from && to) {
+      const [a, b] = from <= to ? [from, to] : [to, from];
+      const e = new Date(b); e.setDate(e.getDate() + 1); // inclui o dia final inteiro
+      const len = e - a;
+      return { start: a, end: e, prevStart: new Date(a - len), prevEnd: a };
+    }
+  }
+  if (v === 'lastm') {
+    const s = new Date(end.getFullYear(), end.getMonth() - 1, 1), e = new Date(end.getFullYear(), end.getMonth(), 1);
+    return { start: s, end: e, prevStart: new Date(end.getFullYear(), end.getMonth() - 2, 1), prevEnd: s };
+  }
   if (v === 'mtd') start = new Date(end.getFullYear(), end.getMonth(), 1);
   else if (v === 'ytd') start = new Date(end.getFullYear(), 0, 1);
   else start = new Date(startOfDay(end).getTime() - (Number(v) - 1) * DAY);
@@ -576,7 +592,18 @@ async function startApp() {
 }
 
 document.querySelectorAll('.tabs button').forEach((b) => b.addEventListener('click', () => { tab = b.dataset.tab; render(); }));
-['f-period', 'f-predio', 'f-owner'].forEach((id) => $(id).addEventListener('change', render));
+['f-predio', 'f-owner', 'f-from', 'f-to'].forEach((id) => $(id).addEventListener('change', render));
+$('f-period').addEventListener('change', () => {
+  const custom = $('f-period').value === 'custom';
+  if (custom && !$('f-from').value) {
+    // começa com os últimos 30 dias, para já ter algo na tela
+    const t = new Date();
+    $('f-to').value = ymd(t);
+    $('f-from').value = ymd(new Date(t.getTime() - 29 * DAY));
+  }
+  document.querySelectorAll('.custom-range').forEach((el) => (el.hidden = !custom));
+  render();
+});
 bindReservasControls();
 matchMedia('(prefers-color-scheme: dark)').addEventListener('change', () => data && render());
 
