@@ -3,19 +3,23 @@
 Dashboard pessoal que acompanha **reservas** (Funil de Vendas Yuca e (Vendas) Moradia Flexível) e **renovações** (funil Renovação) do HubSpot.
 
 ```
-HubSpot ──(todo dia 06:00 BRT)──► GitHub Actions ──► Supabase (Postgres) ──► Site (Vercel) com login
+HubSpot ──(todo dia 06:00 BRT)──► GitHub Actions ──► Supabase (Postgres) ──► Site (GitHub Pages) com login
 ```
 
 | Pasta | O que é |
 |---|---|
 | `sync/sync.mjs` | Script que puxa os negócios do HubSpot e grava no Supabase (Node 20, sem dependências) |
 | `.github/workflows/sync.yml` | Agenda o sync todo dia + botão para rodar na hora |
+| `.github/workflows/pages.yml` | Publica a pasta `web/` no GitHub Pages a cada push |
 | `supabase/schema.sql` | Tabelas, histórico diário e regras de acesso (RLS) |
 | `web/` | O site (HTML + JS puro, Chart.js) |
 
-Custo: **R$ 0** nos planos gratuitos (Supabase Free, GitHub Actions, Vercel Hobby).
+Custo: **R$ 0** nos planos gratuitos (Supabase Free, GitHub Actions, GitHub Pages).
+
+Site: **https://arthurgaldino-cpu.github.io/dash-reservas-renovacao/**
 
 Para ver o site com dados de exemplo antes de configurar tudo: abra `web/index.html` por um servidor local (`python3 -m http.server -d web`) ou acesse `?demo` no site publicado.
+Enquanto o `web/config.js` não estiver preenchido, o site abre sozinho em modo demo.
 
 ---
 
@@ -36,7 +40,7 @@ Precisa ser Super Admin do HubSpot (ou pedir a um).
    insert into public.allowed_emails (email) values ('seu.email@yuca.live');
    ```
 4. **Project Settings → API**: anote a `Project URL`, a `anon public` key e a `service_role` key (esta é secreta).
-5. **Authentication → Sign In / Providers → Email**: deixe ligado. Em **Authentication → URL Configuration**, coloque a URL do site (passo 4) em *Site URL* e em *Redirect URLs*.
+5. **Authentication → Sign In / Providers → Email**: deixe ligado. Em **Authentication → URL Configuration**, coloque a URL do site (passo 4) (`https://arthurgaldino-cpu.github.io/dash-reservas-renovacao/`) em *Site URL* e em *Redirect URLs*.
 
 ### 3. GitHub (código + sync diário)
 1. Crie um repositório **privado** (ex.: `dash-reservas-renovacao`) e suba esta pasta.
@@ -46,11 +50,10 @@ Precisa ser Super Admin do HubSpot (ou pedir a um).
    - `SUPABASE_SERVICE_KEY` = service_role key
 3. Aba **Actions → Sync HubSpot → Run workflow** para rodar a primeira vez. Deve terminar verde com `OK: N negócios`.
 
-### 4. Site (Vercel)
-1. Edite `web/config.js` com a `SUPABASE_URL` e a `anon key` (pode commitar: ela é pública, quem protege é o login + RLS).
-2. vercel.com → **Add New → Project** → importe o repositório → *Root Directory* = `web` → *Framework* = Other → **Deploy**.
-3. Copie a URL gerada e coloque no Supabase (passo 2.5).
-4. Abra o site, digite seu e-mail, clique no link que chegar. Pronto — funciona no celular também.
+### 4. Site (GitHub Pages)
+1. Repo → **Settings → Pages → Source: GitHub Actions** (já feito).
+2. Edite `web/config.js` com a `SUPABASE_URL` e a `anon key` e faça push (pode commitar: ela é pública, quem protege é o login + RLS). O workflow *Publicar site* republica sozinho.
+3. Abra **https://arthurgaldino-cpu.github.io/dash-reservas-renovacao/**, digite seu e-mail e clique no link que chegar. Funciona no celular também.
 
 ---
 
