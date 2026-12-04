@@ -255,6 +255,8 @@ async function main() {
   }
 
   await upsert('pipedrive_deals', rows, 'deal_id');
+  const n = await supabase('rpc/rebuild_pipedrive_compact', { method: 'POST', body: {} });
+  console.log(`Pacote compacto para o site: ${n} negócios`);
   console.log(`OK: ${rows.length} negócios do Pipedrive gravados (${precisa.length} com histórico de etapas)`);
 }
 

@@ -99,6 +99,7 @@ Antes da migração (09/11/2026) o funil vivia no Pipedrive. O workflow **Import
 
 - O histórico de etapas (changelog) é lido para quem passou do contato ou tem application; para o resto vale a etapa atual. Rode com `historico = todos` para ler de todos (mais lento).
 - No site, **Fonte**: *Só HubSpot* (padrão), *HubSpot + histórico Pipedrive* ou *Só Pipedrive*. O histórico só é baixado quando você escolhe uma opção com Pipedrive.
+- O site não lê `pipedrive_deals` direto (são >100 mil linhas): lê o pacote compacto `pipedrive_compact`, montado pela função `rebuild_pipedrive_compact()` no fim da importação. Se mexer em `pipedrive_deals` à mão, rode `select public.rebuild_pipedrive_compact();` no SQL Editor.
 - Negócio que foi migrado para o HubSpot (campo *[Pipedrive] ID do negócio*) conta uma vez só, pelo HubSpot.
 
 **Renovação**

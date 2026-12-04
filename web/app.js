@@ -86,7 +86,9 @@ async function loadData() {
 }
 
 // Histórico do Pipedrive: só é baixado quando a Fonte inclui Pipedrive
+const VENDAS_PIPELINE_ID = (CFG.PIPELINES.reservas || [])[0] || '959041329';
 let pdState = 'idle'; // idle | loading | ok
+// (colunas completas ficam em pipedrive_deals; o site usa o pacote compacto)
 const PD_COLS = 'deal_id,pipedrive_id,pipeline_id,pd_pipeline,stage_id,deal_name,owner_id,predio,amount,mensalidade,created_at,closed_at,stage_entered_at,motivo_perda,has_application,application_at,credito_at,elegivel_at,reserva_at,stage_first,calor';
 async function loadPipedrive() {
   if (pdState !== 'idle') return;
@@ -97,17 +99,10 @@ async function loadPipedrive() {
     let rows;
     if (DEMO) rows = demoPipedrive();
     else {
-      const { count, error } = await db.from('pipedrive_deals').select('deal_id', { count: 'exact', head: true });
+      // 1 requisição: pacote compacto montado no banco (rebuild_pipedrive_compact)
+      const { data: pack, error } = await db.from('pipedrive_compact').select('rows,payload').eq('id', 1).maybeSingle();
       if (error) throw error;
-      const pages = Array.from({ length: Math.ceil((count || 0) / 1000) }, (_, i) => i);
-      rows = [];
-      for (let i = 0; i < pages.length; i += 6) {
-        const part = await Promise.all(pages.slice(i, i + 6).map((p) =>
-          db.from('pipedrive_deals').select(PD_COLS).order('deal_id').range(p * 1000, p * 1000 + 999)
-            .then((r) => { if (r.error) throw r.error; return r.data; })));
-        part.forEach((r) => rows.push(...r));
-        $('pd-status').textContent = `Carregando histórico do Pipedrive… ${fmtInt(rows.length)} de ${fmtInt(count)}`;
-      }
+      rows = (pack?.payload || []).map(fromCompact);
     }
     // Negócio que já existe no HubSpot (migrado) vale o do HubSpot
     const migrated = new Set(data.deals.map((d) => d.pipedrive_id).filter(Boolean));
@@ -126,6 +121,21 @@ async function loadPipedrive() {
   }
 }
 
+// [pipedrive_id, owner, calor, has_app, nome, mensalidade, lead…reserva (7), application] — minutos desde 1970
+function fromCompact(x) {
+  const t = (v) => (v == null ? null : v * 60000);
+  const r = { app: t(x[13]) };
+  for (let i = 0; i < 7; i++) r['s' + i] = t(x[6 + i]);
+  const isoOf = (v) => (v == null ? null : new Date(v).toISOString());
+  return {
+    deal_id: `pd-${x[0]}`, pipedrive_id: String(x[0]), pipeline_id: VENDAS_PIPELINE_ID,
+    stage_id: r.s6 ? '1481814591' : '1481115753', deal_name: x[4] || `Pipedrive ${x[0]}`,
+    owner_id: x[1], calor: x[2], has_application: !!x[3], mensalidade: x[5],
+    created_at: isoOf(r.s0), application_at: isoOf(r.app), credito_at: isoOf(r.s4), elegivel_at: isoOf(r.s5), reserva_at: isoOf(r.s6),
+    _r: r,
+  };
+}
+
 function indexData() {
   data.stageMap = new Map(data.stages.map((s) => [`${s.pipeline_id}|${s.stage_id}`, s]));
   data.ownerMap = new Map(data.owners.map((o) => [o.owner_id, o.name]));
@@ -137,7 +147,7 @@ function indexData() {
     d._won = !!s.is_won;
     d._closed = !!s.is_closed;
     d._lost = d._closed && !d._won;
-    if (pipelinesOf('reservas').includes(d.pipeline_id)) d._r = reachOf(d);
+    if (pipelinesOf('reservas').includes(d.pipeline_id) && !(d._r && d._src === 'pipedrive')) d._r = reachOf(d);
   }
 }
 

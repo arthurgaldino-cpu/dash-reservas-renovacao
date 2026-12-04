@@ -159,3 +159,59 @@ grant execute on function public.is_allowed() to authenticated;
 
 -- >>> TROQUE pelo seu e-mail (e de quem mais puder ver) <<<
 -- insert into public.allowed_emails (email) values ('seu.email@yuca.live');
+
+-- ---------------------------------------------------------------------
+-- Pacote compacto do histórico do Pipedrive para o site (1 linha, JSON).
+-- 116 mil negócios não cabem em requisições normais; aqui vai só o que o
+-- funil precisa: quando chegou em cada etapa (minutos desde 1970), owner,
+-- calor e application. Reconstruído no fim de cada "Importar Pipedrive".
+-- Cada item: [pipedrive_id, owner_id, calor, has_application, nome*, mensalidade*,
+--             lead, tentativa, sucesso, negociacao, credito, elegivel, reserva, application]
+-- (* só para quem virou reserva)
+-- ---------------------------------------------------------------------
+create table if not exists public.pipedrive_compact (
+  id        int primary key,
+  built_at  timestamptz not null default now(),
+  rows      int,
+  payload   json
+);
+alter table public.pipedrive_compact enable row level security;
+drop policy if exists "read_allowed" on public.pipedrive_compact;
+create policy "read_allowed" on public.pipedrive_compact for select to authenticated using (public.is_allowed());
+grant select on public.pipedrive_compact to authenticated;
+grant all on public.pipedrive_compact to service_role;
+
+create or replace function public.rebuild_pipedrive_compact()
+returns int language plpgsql security definer set search_path = public set statement_timeout = '5min'
+as $$
+declare n int;
+begin
+  with sf as (
+    select pipedrive_id, owner_id, calor, has_application, deal_name, mensalidade, created_at, application_at,
+      (stage_first->>'1481814585')::timestamptz a, (stage_first->>'1500481118')::timestamptz b,
+      (stage_first->>'1481814587')::timestamptz c, (stage_first->>'1481814588')::timestamptz d,
+      (stage_first->>'1481814589')::timestamptz e, (stage_first->>'1481814590')::timestamptz f,
+      (stage_first->>'1481814591')::timestamptz g
+    from public.pipedrive_deals
+  ), r as (
+    select *, least(a,b,c,d,e,f,g,created_at) r0, least(b,c,d,e,f,g) r1, least(c,d,e,f,g) r2,
+      least(d,e,f,g) r3, least(e,f,g) r4, least(f,g) r5, g r6
+    from sf
+  ), m as (
+    select *, case when has_application then coalesce(application_at, r4, r3) end ra from r
+  )
+  insert into public.pipedrive_compact (id, built_at, rows, payload)
+  select 1, now(), count(*), json_agg(json_build_array(
+      pipedrive_id::bigint, owner_id, calor, has_application,
+      case when r6 is not null then deal_name end, case when r6 is not null then mensalidade end,
+      floor(extract(epoch from r0) / 60)::bigint, floor(extract(epoch from r1) / 60)::bigint,
+      floor(extract(epoch from r2) / 60)::bigint, floor(extract(epoch from r3) / 60)::bigint,
+      floor(extract(epoch from r4) / 60)::bigint, floor(extract(epoch from r5) / 60)::bigint,
+      floor(extract(epoch from r6) / 60)::bigint, floor(extract(epoch from ra) / 60)::bigint))
+  from m
+  on conflict (id) do update set built_at = excluded.built_at, rows = excluded.rows, payload = excluded.payload
+  returning rows into n;
+  return n;
+end $$;
+revoke execute on function public.rebuild_pipedrive_compact() from public, anon, authenticated;
+grant execute on function public.rebuild_pipedrive_compact() to service_role;
