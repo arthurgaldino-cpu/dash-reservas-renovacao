@@ -75,7 +75,7 @@ Controles no topo da aba:
 | Controle | Opções |
 |---|---|
 | **Visão** | *Produção*: conta cada etapa na data em que ela aconteceu (quantas análises de crédito tivemos nesta semana). *Safra*: agrupa os leads pela data da 1ª etapa e mostra até onde aquele grupo chegou até hoje (safras recentes ainda estão maturando). |
-| **Recorte** | *Geral*: todos os leads. *Com application*: lead com `[Auto] Id da Application` ou `Link da application` preenchido; o funil começa na criação da application → Análise de crédito → Elegível → Reserva. *Sem application*: o resto. |
+| **Recorte** | *Geral*: todos os leads. *Com application*: lead que passou pelo fluxo de checkout (`[Auto] Fluxo Checkout`) ou tem `[Auto] Id da Application` / `Link da application` preenchido (mesma regra no HubSpot e no Pipedrive). A data da application é a mais antiga entre o checkout e o 1º preenchimento do Id/Link; o funil começa na criação da application → Análise de crédito → Elegível → Reserva. *Sem application*: o resto. |
 | **Agrupar por** | Dia, semana (começa na segunda) ou mês. |
 | **De → Para** | Escolhe as duas etapas do gráfico de conversão. |
 

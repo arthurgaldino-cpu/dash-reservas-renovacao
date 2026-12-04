@@ -36,7 +36,7 @@ const PROPS = [
   'renovacao_fim_contrato', 'renovacao_caminho', 'renovacao_prazo',
   'valor_da_mensalidade_acordada__renovacao', 'renovacao_desconto',
   'auto_id_da_application', 'link_da_application',
-  'nivel_calor_opps', 'pipedrive_deal_id',
+  'nivel_calor_opps', 'pipedrive_deal_id', 'auto_fluxo_checkout',
 ];
 
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
@@ -90,6 +90,7 @@ async function upsert(table, rows, conflict) {
 
 const num = (v) => (v === null || v === undefined || v === '' || isNaN(Number(v)) ? null : Number(v));
 const day = (v) => (v ? String(v).slice(0, 10) : null);
+const safeTs = (v) => { if (!v) return null; const t = new Date(isNaN(Number(v)) ? v : Number(v)); return isNaN(t) ? null : t.toISOString(); };
 const ts = (v) => (v ? new Date(isNaN(Number(v)) ? v : Number(v)).toISOString() : null);
 
 // "Hoje" no fuso de São Paulo
@@ -240,7 +241,9 @@ function toRow(d, syncedAt) {
     renovacao_prazo: p.renovacao_prazo || null,
     renovacao_mensalidade: num(p.valor_da_mensalidade_acordada__renovacao),
     renovacao_desconto: num(p.renovacao_desconto),
-    has_application: !!(p.auto_id_da_application || p.link_da_application),
+    // Application = passou pelo fluxo de checkout ou tem Id/Link da application (mesma regra do Pipedrive)
+    has_application: !!(p.auto_fluxo_checkout || p.auto_id_da_application || p.link_da_application),
+    _checkout: safeTs(p.auto_fluxo_checkout),
     pipedrive_id: p.pipedrive_deal_id ? String(p.pipedrive_deal_id) : null,
     calor: p.nivel_calor_opps ? CALOR_LABELS[p.nivel_calor_opps] || p.nivel_calor_opps : null,
     stage_first: null,
@@ -268,8 +271,11 @@ async function main() {
     for (const d of vendas) {
       Object.assign(d, milestones.get(d.deal_id) || {});
       // "Com application" = teve Id ou Link da application em algum momento
+      // data da application = a mais antiga entre o fluxo de checkout e o 1º preenchimento de Id/Link
+      if (d._checkout && (!d.application_at || d._checkout < d.application_at)) d.application_at = d._checkout;
       d.has_application = d.has_application || !!d.application_at;
     }
+    for (const d of deals) delete d._checkout;
     await upsert('deals', deals, 'deal_id');
 
     // Remove negócios apagados no HubSpot ou que saíram dos funis

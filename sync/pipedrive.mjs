@@ -46,6 +46,7 @@ const ORDER = [H.lead, H.tentativa, H.sucesso, H.negociacao, H.credito, H.elegiv
 const F = {
   app_id: '624f32e4e339d1242a9829cdaa32ec225884a7b9',   // [Auto] Id da Application
   app_link: 'aeebf4cb7d9cdd460dd33c71067c5590a8a04f17', // Link da Application
+  checkout: '543d88d677a53b152904d7ddb0eaf5f024cad375', // [Auto] Fluxo Checkout (data/hora do checkout)
   calor: '7b2850f16fdf7cefe8468b5853108c5cb58c739a',    // Nível Calor OPPs
 };
 
@@ -174,6 +175,10 @@ const cf = (d, k) => {
 
 function toRow(d, owners, calor, syncedAt) {
   const appVal = cf(d, F.app_id) || cf(d, F.app_link);
+  // No Pipedrive, application = passou pelo fluxo de checkout (ou tem Id/Link da application)
+  const ck = cf(d, F.checkout);
+  const ckDate = ck ? new Date(ck) : null;
+  const checkoutAt = ckDate && !isNaN(ckDate) ? ckDate.toISOString() : null;
   const calorRaw = cf(d, F.calor);
   const stage = d.status === 'won' ? H.ganho : d.status === 'lost' ? H.perdido : STAGE_MAP[d.stage_id] || H.lead;
   return {
@@ -189,8 +194,9 @@ function toRow(d, owners, calor, syncedAt) {
     closed_at: iso(d.won_time || d.lost_time || d.close_time),
     stage_entered_at: iso(d.stage_change_time || d.add_time),
     motivo_perda: d.lost_reason || null,
-    has_application: !!appVal,
-    application_at: null,
+    has_application: !!(appVal || ck),
+    application_at: checkoutAt,
+    _appField: !!appVal,
     calor: calorRaw == null ? null : calor.get(String(calorRaw)) || String(calorRaw),
     stage_first: null,
     synced_at: syncedAt,
@@ -237,7 +243,7 @@ async function main() {
 
   // Histórico de etapas: de quem passou do contato (ou tem application), ou de todos
   const deep = new Set([H.negociacao, H.credito, H.elegivel, H.ganho]);
-  const precisa = rows.filter((r) => HISTORICO === 'todos' || r._pd.pipeline_id !== 1 || r.has_application ||
+  const precisa = rows.filter((r) => HISTORICO === 'todos' || r._pd.pipeline_id !== 1 || r._appField ||
     r._pd.status === 'won' || deep.has(STAGE_MAP[r._pd.stage_id]));
   console.log(`Lendo histórico de etapas de ${precisa.length} negócios…`);
   const logs = new Map();
@@ -252,6 +258,7 @@ async function main() {
     r.reserva_at = reach(6);
     r.has_application = r.has_application || !!r.application_at;
     delete r._pd;
+    delete r._appField;
   }
 
   await upsert('pipedrive_deals', rows, 'deal_id');
