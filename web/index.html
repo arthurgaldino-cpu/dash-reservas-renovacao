@@ -41,9 +41,12 @@
       <div class="filters">
         <label>Período
           <select id="f-period">
+            <option value="7">Últimos 7 dias</option>
             <option value="mtd">Este mês</option>
             <option value="30">Últimos 30 dias</option>
             <option value="90" selected>Últimos 90 dias</option>
+            <option value="180">Últimos 6 meses</option>
+            <option value="365">Últimos 12 meses</option>
             <option value="ytd">Este ano</option>
           </select>
         </label>
@@ -57,12 +60,52 @@
 
       <!-- Reservas -->
       <section id="tab-reservas" class="tab">
-        <p class="muted small section-note">Funil de Vendas Yuca · cada número conta os leads que <b>chegaram</b> na etapa dentro do período</p>
+        <div class="controls">
+          <div class="seg-wrap"><span>Visão</span>
+            <div class="seg" id="f-visao" role="radiogroup">
+              <button data-v="producao" aria-checked="true">Produção</button>
+              <button data-v="safra" aria-checked="false">Safra</button>
+            </div></div>
+          <div class="seg-wrap"><span>Recorte</span>
+            <div class="seg" id="f-recorte" role="radiogroup">
+              <button data-v="geral" aria-checked="true">Geral</button>
+              <button data-v="com" aria-checked="false">Com application</button>
+              <button data-v="sem" aria-checked="false">Sem application</button>
+            </div></div>
+          <div class="seg-wrap"><span>Agrupar por</span>
+            <div class="seg" id="f-grao" role="radiogroup">
+              <button data-v="dia" aria-checked="false">Dia</button>
+              <button data-v="semana" aria-checked="true">Semana</button>
+              <button data-v="mes" aria-checked="false">Mês</button>
+            </div></div>
+        </div>
+
+        <details class="legend" open>
+          <summary>Como ler: Produção × Safra</summary>
+          <div class="legend-grid">
+            <div><b>Produção</b> — conta cada lead no dia/semana/mês em que ele <i>chegou</i> em cada etapa. A conversão é a razão entre os volumes das duas etapas <i>no mesmo período</i> (ex.: reservas da semana ÷ elegíveis da semana). Mostra o ritmo da operação. Não segue o mesmo lead, então pode passar de 100%.</div>
+            <div><b>Safra</b> — agrupa os leads pela data em que entraram na <i>primeira etapa</i> (criação do lead; na visão <i>Com application</i>, criação da application) e mostra quantos <i>desses mesmos leads</i> chegaram em cada etapa até hoje. Mede a qualidade real do funil. Safras recentes ainda estão maturando: a conversão delas tende a subir com o tempo.</div>
+            <div><b>Recortes</b> — <i>Com application</i>: o lead teve Id ou Link da application em algum momento. <i>Sem application</i>: nunca teve. <i>Geral</i>: todos.<br><b>Chegou na etapa</b> = entrou nela ou em alguma etapa depois dela (quem pulou etapa também conta).</div>
+          </div>
+        </details>
+
+        <p class="muted small section-note" id="kpi-note"></p>
         <div class="kpis" id="kpis-reservas"></div>
         <div class="grid">
-          <div class="card"><h2>Funil de conversão</h2><p class="muted small">Applications criadas no período e até onde chegaram (até hoje)</p><div class="chart"><canvas id="c-res-funnel"></canvas></div></div>
-          <div class="card"><h2>Tempo entre etapas</h2><p class="muted small">Mediana em dias, leads que passaram pela etapa no período</p><div class="chart"><canvas id="c-res-tempo"></canvas></div></div>
-          <div class="card span-2"><h2>Por semana</h2><p class="muted small">Leads que chegaram em cada etapa, últimas 12 semanas</p><div class="chart"><canvas id="c-res-weekly"></canvas></div></div>
+          <div class="card span-2">
+            <div class="card-head">
+              <div><h2>Conversão ao longo do tempo</h2><p class="muted small" id="conv-sub"></p></div>
+              <div class="inline-filters">
+                <label>De <select id="f-de"></select></label>
+                <label>Para <select id="f-para"></select></label>
+              </div>
+            </div>
+            <div class="chart"><canvas id="c-conv"></canvas></div>
+          </div>
+          <div class="card span-2"><h2>Volume</h2><p class="muted small" id="vol-sub"></p><div class="chart"><canvas id="c-vol"></canvas></div></div>
+          <div class="card span-2"><h2>Conversão por etapa</h2><p class="muted small" id="matrix-sub"></p><div class="table-wrap matrix-wrap"><table id="t-matrix" class="matrix"></table></div></div>
+          <div class="card"><h2 id="funnel-title">Funil</h2><p class="muted small" id="funnel-sub"></p><div class="chart tall"><canvas id="c-res-funnel"></canvas></div></div>
+          <div class="card"><h2>Tempo entre etapas</h2><p class="muted small">Mediana em dias, leads que chegaram na etapa seguinte no período</p><div class="chart tall"><canvas id="c-res-tempo"></canvas></div></div>
           <div class="card span-2"><h2>Em análise de crédito ou elegíveis agora</h2><p class="muted small" id="t-res-pipe-count"></p><div class="table-wrap"><table id="t-res-pipe"></table></div></div>
           <div class="card"><h2>Reservas por prédio</h2><p class="muted small">No período selecionado</p><div class="chart"><canvas id="c-res-predio"></canvas></div></div>
           <div class="card"><h2>Últimas reservas</h2><div class="table-wrap"><table id="t-res"></table></div></div>

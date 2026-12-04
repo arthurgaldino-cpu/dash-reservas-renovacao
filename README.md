@@ -68,18 +68,21 @@ Precisa ser Super Admin do HubSpot (ou pedir a um).
 - **GitHub** desliga agendamentos de repositório público depois de 60 dias sem commits. O próprio workflow de sync reativa o agendamento a cada execução, então isso não acontece.
 
 ## Como os números são calculados
-**Reservas (Funil de Vendas Yuca)** — o sync lê o histórico de etapas de cada negócio e guarda a 1ª vez que ele chegou em cada marco:
-| Marco | Quando conta |
-|---|---|
-| Application | 1ª vez que `[Auto] Id da Application` foi preenchido (se faltar, usa a entrada em Análise de crédito) |
-| Análise de crédito | 1ª entrada em *Análise de crédito (Documentação)*, *Elegível* ou *Ganho* |
-| Elegível | 1ª entrada em *Elegível* ou *Ganho* |
-| Reserva | 1ª entrada em *Ganho* |
+**Reservas (Funil de Vendas Yuca)**: o sync lê o histórico de etapas de cada negócio e guarda a 1ª vez que ele entrou em cada etapa (`stage_first`).
+"Chegou em uma etapa" = entrou nela **ou em qualquer etapa seguinte** (quem pulou etapa também conta). Perdido e Stand by ficam de fora.
 
-"Chegou em uma etapa" inclui quem pulou etapas (ex.: foi direto para Elegível também conta em Análise de crédito).
-- **Cartões do topo**: quantos leads chegaram em cada marco dentro do período, e a % sobre o marco anterior.
-- **Funil de conversão**: pega as applications criadas no período e mostra até onde elas chegaram até hoje (coorte).
-- **Tempo entre etapas**: mediana de dias entre um marco e o seguinte.
+Controles no topo da aba:
+| Controle | Opções |
+|---|---|
+| **Visão** | *Produção*: conta cada etapa na data em que ela aconteceu (quantas análises de crédito tivemos nesta semana). *Safra*: agrupa os leads pela data da 1ª etapa e mostra até onde aquele grupo chegou até hoje (safras recentes ainda estão maturando). |
+| **Recorte** | *Geral*: todos os leads. *Com application*: lead com `[Auto] Id da Application` ou `Link da application` preenchido; o funil começa na criação da application → Análise de crédito → Elegível → Reserva. *Sem application*: o resto. |
+| **Agrupar por** | Dia, semana (começa na segunda) ou mês. |
+| **De → Para** | Escolhe as duas etapas do gráfico de conversão. |
+
+- **Conversão ao longo do tempo**: % De → Para em cada dia/semana/mês, com a média do período tracejada. Passe o mouse para ver "x de y".
+- **Conversão por etapa**: tabela com o volume de cada etapa e a % de uma para a seguinte, por período (mais recente em cima).
+- **Na Produção a % pode passar de 100%**: os leads que chegaram numa etapa nesta semana podem ter vindo da etapa anterior em semanas passadas. Para a conversão "de verdade" de um grupo, use a Safra.
+- **Tempo entre etapas**: mediana de dias entre uma etapa e a seguinte.
 
 **Renovação**
 - **Taxa de renovação** = (Renovado + Transferido + Estendido) ÷ todos os fechados no período.

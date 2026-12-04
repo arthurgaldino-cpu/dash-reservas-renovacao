@@ -54,6 +54,7 @@ create table if not exists public.deals (
   credito_at              timestamptz,
   elegivel_at             timestamptz,
   reserva_at              timestamptz,
+  stage_first             jsonb,  -- {stage_id: 1ª entrada}
   raw                     jsonb,
   synced_at               timestamptz not null default now()
 );
@@ -65,6 +66,7 @@ alter table public.deals add column if not exists application_at timestamptz;
 alter table public.deals add column if not exists credito_at timestamptz;
 alter table public.deals add column if not exists elegivel_at timestamptz;
 alter table public.deals add column if not exists reserva_at timestamptz;
+alter table public.deals add column if not exists stage_first jsonb;
 create index if not exists deals_fim_idx       on public.deals (fim_contrato);
 
 -- Foto diária: quantos negócios em cada etapa (gera o histórico)

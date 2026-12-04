@@ -35,7 +35,7 @@ const PROPS = [
   'motivo_de_perda__moradia_flexivel', 'lost_lost_principal',
   'renovacao_fim_contrato', 'renovacao_caminho', 'renovacao_prazo',
   'valor_da_mensalidade_acordada__renovacao', 'renovacao_desconto',
-  'auto_id_da_application',
+  'auto_id_da_application', 'link_da_application',
 ];
 
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
@@ -166,7 +166,8 @@ async function fetchDeals() {
 }
 
 // Histórico de etapa e da application (para o funil de conversão).
-// A batch read aceita até 50 negócios por chamada quando pede histórico.
+// Guarda a 1ª vez que o negócio entrou em CADA etapa (stage_first) e a 1ª vez
+// que ganhou Id ou Link da application. A batch read aceita 50 por chamada com histórico.
 async function fetchMilestones(ids) {
   const out = new Map();
   for (let i = 0; i < ids.length; i += 50) {
@@ -175,19 +176,27 @@ async function fetchMilestones(ids) {
       body: JSON.stringify({
         inputs: ids.slice(i, i + 50).map((id) => ({ id })),
         properties: ['dealstage'],
-        propertiesWithHistory: ['dealstage', 'auto_id_da_application'],
+        propertiesWithHistory: ['dealstage', 'auto_id_da_application', 'link_da_application'],
       }),
     });
     for (const d of data.results) {
       const h = d.propertiesWithHistory || {};
       const first = (entries, test) => {
         const ts = (entries || []).filter((e) => test(e.value)).map((e) => new Date(e.timestamp).getTime());
-        return ts.length ? new Date(Math.min(...ts)).toISOString() : null;
+        return ts.length ? Math.min(...ts) : null;
       };
-      const m = { application_at: first(h.auto_id_da_application, (v) => !!v) };
-      for (const [col, stages] of Object.entries(MILESTONES)) m[col] = first(h.dealstage, (v) => stages.includes(v));
-      // Quem entrou em análise sem application registrada conta como application naquela data
-      if (!m.application_at && m.credito_at) m.application_at = m.credito_at;
+      const stage_first = {};
+      for (const e of h.dealstage || []) {
+        const t = new Date(e.timestamp).getTime();
+        if (!stage_first[e.value] || t < stage_first[e.value]) stage_first[e.value] = t;
+      }
+      for (const k of Object.keys(stage_first)) stage_first[k] = new Date(stage_first[k]).toISOString();
+      const appTs = [first(h.auto_id_da_application, (v) => !!v), first(h.link_da_application, (v) => !!v)].filter(Boolean);
+      const m = { stage_first, application_at: appTs.length ? new Date(Math.min(...appTs)).toISOString() : null };
+      for (const [col, stages] of Object.entries(MILESTONES)) {
+        const ts = stages.map((st) => stage_first[st]).filter(Boolean).map((x) => new Date(x).getTime());
+        m[col] = ts.length ? new Date(Math.min(...ts)).toISOString() : null;
+      }
       out.set(d.id, m);
     }
     await sleep(150);
@@ -219,7 +228,8 @@ function toRow(d, syncedAt) {
     renovacao_prazo: p.renovacao_prazo || null,
     renovacao_mensalidade: num(p.valor_da_mensalidade_acordada__renovacao),
     renovacao_desconto: num(p.renovacao_desconto),
-    has_application: !!p.auto_id_da_application,
+    has_application: !!(p.auto_id_da_application || p.link_da_application),
+    stage_first: null,
     application_at: null,
     credito_at: null,
     elegivel_at: null,
@@ -240,7 +250,11 @@ async function main() {
     if (deals.length === 0) throw new Error('HubSpot devolveu 0 negócios — abortando para não apagar o banco');
     const vendas = deals.filter((d) => d.pipeline_id === VENDAS_PIPELINE);
     const milestones = await fetchMilestones(vendas.map((d) => d.deal_id));
-    for (const d of vendas) Object.assign(d, milestones.get(d.deal_id) || {});
+    for (const d of vendas) {
+      Object.assign(d, milestones.get(d.deal_id) || {});
+      // "Com application" = teve Id ou Link da application em algum momento
+      d.has_application = d.has_application || !!d.application_at;
+    }
     await upsert('deals', deals, 'deal_id');
 
     // Remove negócios apagados no HubSpot ou que saíram dos funis
