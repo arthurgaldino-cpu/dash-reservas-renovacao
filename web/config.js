@@ -5,7 +5,7 @@ window.DASH_CONFIG = {
   SUPABASE_ANON_KEY: 'COLE-A-ANON-KEY-AQUI',
   HUBSPOT_PORTAL_ID: '51904919',
   PIPELINES: {
-    reservas: ['959041329', '934984222'], // Funil de Vendas Yuca, (Vendas) Moradia Flexível
+    reservas: ['959041329'],              // Funil de Vendas Yuca
     renovacao: ['964548995'],             // Renovação
   },
 };

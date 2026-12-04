@@ -47,9 +47,6 @@
             <option value="ytd">Este ano</option>
           </select>
         </label>
-        <label id="f-pipeline-wrap">Funil
-          <select id="f-pipeline"></select>
-        </label>
         <label>Prédio
           <select id="f-predio"><option value="">Todos</option></select>
         </label>
@@ -60,13 +57,15 @@
 
       <!-- Reservas -->
       <section id="tab-reservas" class="tab">
+        <p class="muted small section-note">Funil de Vendas Yuca · cada número conta os leads que <b>chegaram</b> na etapa dentro do período</p>
         <div class="kpis" id="kpis-reservas"></div>
         <div class="grid">
-          <div class="card span-2"><h2>Reservas ganhas por semana</h2><p class="muted small">Últimas 12 semanas, pela data de fechamento</p><div class="chart"><canvas id="c-res-weekly"></canvas></div></div>
-          <div class="card"><h2>Funil em aberto, por etapa</h2><div class="chart"><canvas id="c-res-funnel"></canvas></div></div>
-          <div class="card"><h2>Ganhas por prédio</h2><p class="muted small">No período selecionado</p><div class="chart"><canvas id="c-res-predio"></canvas></div></div>
-          <div class="card span-2"><h2>Negócios em aberto ao longo do tempo</h2><p class="muted small">Foto diária tirada pelo sync</p><div class="chart"><canvas id="c-res-history"></canvas></div></div>
-          <div class="card span-2"><h2>Últimas reservas ganhas</h2><div class="table-wrap"><table id="t-res"></table></div></div>
+          <div class="card"><h2>Funil de conversão</h2><p class="muted small">Applications criadas no período e até onde chegaram (até hoje)</p><div class="chart"><canvas id="c-res-funnel"></canvas></div></div>
+          <div class="card"><h2>Tempo entre etapas</h2><p class="muted small">Mediana em dias, leads que passaram pela etapa no período</p><div class="chart"><canvas id="c-res-tempo"></canvas></div></div>
+          <div class="card span-2"><h2>Por semana</h2><p class="muted small">Leads que chegaram em cada etapa, últimas 12 semanas</p><div class="chart"><canvas id="c-res-weekly"></canvas></div></div>
+          <div class="card span-2"><h2>Em análise de crédito ou elegíveis agora</h2><p class="muted small" id="t-res-pipe-count"></p><div class="table-wrap"><table id="t-res-pipe"></table></div></div>
+          <div class="card"><h2>Reservas por prédio</h2><p class="muted small">No período selecionado</p><div class="chart"><canvas id="c-res-predio"></canvas></div></div>
+          <div class="card"><h2>Últimas reservas</h2><div class="table-wrap"><table id="t-res"></table></div></div>
         </div>
       </section>
 

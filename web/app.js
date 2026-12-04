@@ -54,7 +54,7 @@ async function fetchAll(table, columns, build = (q) => q) {
 async function loadData() {
   if (DEMO) return demoData();
   const since = new Date(Date.now() - 180 * DAY).toISOString().slice(0, 10);
-  const cols = 'deal_id,pipeline_id,stage_id,deal_name,owner_id,predio,amount,mensalidade,created_at,closed_at,stage_entered_at,checkin_date,checkout_date,status_reserva,motivo_perda,fim_contrato,renovacao_caminho,renovacao_prazo,renovacao_mensalidade,renovacao_desconto';
+  const cols = 'deal_id,pipeline_id,stage_id,deal_name,owner_id,predio,amount,mensalidade,created_at,closed_at,stage_entered_at,checkin_date,checkout_date,status_reserva,motivo_perda,fim_contrato,renovacao_caminho,renovacao_prazo,renovacao_mensalidade,renovacao_desconto,has_application,application_at,credito_at,elegivel_at,reserva_at';
   const [stages, owners, deals, snapshots, runs] = await Promise.all([
     fetchAll('pipeline_stages', '*'),
     fetchAll('owners', '*'),
@@ -84,11 +84,6 @@ function pipelinesOf(kind) { return CFG.PIPELINES[kind]; }
 function pipelineLabel(id) { return data.stages.find((s) => s.pipeline_id === id)?.pipeline_label || id; }
 
 function fillFilters() {
-  const sel = $('f-pipeline');
-  sel.innerHTML = `<option value="">Todos os funis de reserva</option>` +
-    pipelinesOf('reservas').map((id) => `<option value="${id}">${esc(pipelineLabel(id))}</option>`).join('');
-  sel.value = pipelinesOf('reservas')[0] || '';
-
   const predios = [...new Set(data.deals.map((d) => d.predio).filter(Boolean))].sort();
   $('f-predio').innerHTML = `<option value="">Todos</option>` + predios.map((p) => `<option>${esc(p)}</option>`).join('');
 
@@ -98,7 +93,7 @@ function fillFilters() {
 }
 
 function filtered(kind) {
-  const pipes = kind === 'reservas' && $('f-pipeline').value ? [$('f-pipeline').value] : pipelinesOf(kind);
+  const pipes = pipelinesOf(kind);
   const predio = $('f-predio').value;
   const owner = $('f-owner').value;
   return data.deals.filter((d) =>
@@ -177,71 +172,124 @@ function table(id, cols, rows, empty = 'Nada por aqui.') {
 }
 
 // ---------------------------------------------------------------- Reservas
+const STEPS = [
+  { key: 'application_at', label: 'Application' },
+  { key: 'credito_at', label: 'Análise de crédito' },
+  { key: 'elegivel_at', label: 'Elegível' },
+  { key: 'reserva_at', label: 'Reserva' },
+];
+const median = (arr) => {
+  if (!arr.length) return null;
+  const v = [...arr].sort((a, b) => a - b);
+  const m = Math.floor(v.length / 2);
+  return v.length % 2 ? v[m] : (v[m - 1] + v[m]) / 2;
+};
+
 function renderReservas() {
   const deals = filtered('reservas');
   const { start, end, prevStart, prevEnd } = periodRange();
-  const won = deals.filter((d) => d._won);
-  const wonNow = won.filter((d) => inRange(d.closed_at, start, end));
-  const wonPrev = won.filter((d) => inRange(d.closed_at, prevStart, prevEnd));
-  const lostNow = deals.filter((d) => d._lost && inRange(d.closed_at, start, end));
-  const open = deals.filter((d) => !d._closed);
-  const conv = wonNow.length / (wonNow.length + lostNow.length);
-  const mens = wonNow.map((d) => d.mensalidade ?? d.amount).filter((v) => v > 0);
-  const avg = mens.length ? mens.reduce((a, b) => a + b, 0) / mens.length : null;
-  const diff = wonNow.length - wonPrev.length;
+  const reached = (key, a, b) => deals.filter((d) => inRange(d[key], a, b));
+  const now = STEPS.map((s) => reached(s.key, start, end));
+  const prev = STEPS.map((s) => reached(s.key, prevStart, prevEnd));
 
-  $('kpis-reservas').innerHTML = [
-    kpi('Reservas ganhas no período', fmtInt(wonNow.length), { diff, text: `${diff >= 0 ? '+' : ''}${diff} vs período anterior (${wonPrev.length})` }),
-    kpi('Em aberto no funil', fmtInt(open.length)),
-    kpi('Taxa de conversão', fmtPct(conv), { diff: 0, text: `${wonNow.length} ganhas / ${lostNow.length} perdidas` }),
-    kpi('Mensalidade média (ganhas)', fmtBRL(avg)),
-  ].join('');
+  $('kpis-reservas').innerHTML = STEPS.map((s, i) => {
+    const n = now[i].length;
+    const diff = n - prev[i].length;
+    const conv = i > 0 && now[i - 1].length ? `<div class="conv">${fmtPct(n / now[i - 1].length)} da etapa anterior</div>` : '<div class="conv">&nbsp;</div>';
+    return `<div class="kpi"><div class="label">${esc(s.label)}</div><div class="value">${fmtInt(n)}</div>${conv}` +
+      `<div class="delta ${diff > 0 ? 'up' : diff < 0 ? 'down' : ''}">${diff > 0 ? '▲' : diff < 0 ? '▼' : '■'} ${diff >= 0 ? '+' : ''}${diff} vs período anterior (${prev[i].length})</div></div>`;
+  }).join('');
 
-  // Semanas (segunda-feira como início)
+  // Coorte: applications criadas no período e até onde chegaram
+  const cohort = now[0];
+  const cohortCounts = STEPS.map((s) => cohort.filter((d) => d[s.key]).length);
+  draw('c-res-funnel', {
+    type: 'bar',
+    data: { labels: STEPS.map((s) => s.label), datasets: [{ label: 'Leads', data: cohortCounts, ...bar(css('--series-1')) }] },
+    options: baseOptions({
+      indexAxis: 'y',
+      interaction: { mode: 'nearest', axis: 'y', intersect: false },
+      plugins: { ...baseOptions().plugins, tooltip: { ...baseOptions().plugins.tooltip, callbacks: {
+        label: (it) => {
+          const i = it.dataIndex;
+          const ofPrev = i ? ` · ${fmtPct(cohortCounts[i] / cohortCounts[i - 1])} da etapa anterior` : '';
+          return `${fmtInt(it.raw)} leads (${fmtPct(it.raw / cohortCounts[0])} das applications)${ofPrev}`;
+        } } } },
+      scales: {
+        x: { beginAtZero: true, grid: { color: css('--grid') }, border: { display: false }, ticks: { color: css('--text-secondary'), precision: 0 } },
+        y: { grid: { display: false }, border: { color: css('--axis') }, ticks: { color: css('--text-primary'), autoSkip: false,
+          callback: (v, i) => [STEPS[i].label, `${fmtInt(cohortCounts[i])} · ${i ? fmtPct(cohortCounts[i] / cohortCounts[i - 1]) : '100%'}`] } },
+      },
+    }),
+  });
+
+  // Tempo mediano entre etapas (dias)
+  const gaps = STEPS.slice(1).map((s, i) => {
+    const from = STEPS[i].key;
+    const days = now[i + 1].filter((d) => d[from]).map((d) => (new Date(d[s.key]) - new Date(d[from])) / DAY).filter((x) => x >= 0);
+    return { label: `${STEPS[i].label} → ${s.label}`, v: median(days), n: days.length };
+  });
+  draw('c-res-tempo', {
+    type: 'bar',
+    data: { labels: gaps.map((g) => g.label), datasets: [{ label: 'Dias (mediana)', data: gaps.map((g) => g.v == null ? null : Math.round(g.v * 10) / 10), ...bar(css('--series-1')) }] },
+    options: baseOptions({
+      indexAxis: 'y',
+      interaction: { mode: 'nearest', axis: 'y', intersect: false },
+      plugins: { ...baseOptions().plugins, tooltip: { ...baseOptions().plugins.tooltip, callbacks: { label: (it) => `${it.raw.toLocaleString('pt-BR')} dias (mediana de ${gaps[it.dataIndex].n} leads)` } } },
+      scales: {
+        x: { beginAtZero: true, grid: { color: css('--grid') }, border: { display: false }, ticks: { color: css('--text-secondary') }, title: { display: true, text: 'dias', color: css('--text-secondary') } },
+        y: { grid: { display: false }, border: { color: css('--axis') }, ticks: { color: css('--text-primary'), autoSkip: false } },
+      },
+    }),
+  });
+
+  // Por semana (segunda-feira como início), 4 séries em ordem fixa
   const weeks = [];
   const monday = startOfDay(new Date());
   monday.setDate(monday.getDate() - ((monday.getDay() + 6) % 7));
   for (let i = 11; i >= 0; i--) weeks.push(new Date(monday.getTime() - i * 7 * DAY));
-  const counts = weeks.map((w) => won.filter((d) => inRange(d.closed_at, w, new Date(w.getTime() + 7 * DAY))).length);
   draw('c-res-weekly', {
     type: 'bar',
-    data: { labels: weeks.map((w) => w.toLocaleDateString('pt-BR', { day: '2-digit', month: '2-digit' })), datasets: [{ label: 'Reservas ganhas', data: counts, ...bar(css('--series-1')) }] },
-    options: baseOptions({ plugins: { ...baseOptions().plugins, tooltip: { ...baseOptions().plugins.tooltip, callbacks: { title: (it) => `Semana de ${it[0].label}` } } } }),
+    data: {
+      labels: weeks.map((w) => w.toLocaleDateString('pt-BR', { day: '2-digit', month: '2-digit' })),
+      datasets: STEPS.map((s, i) => ({
+        label: s.label,
+        data: weeks.map((w) => reached(s.key, w, new Date(w.getTime() + 7 * DAY)).length),
+        ...bar(css(`--series-${i + 1}`)), maxBarThickness: 14, borderWidth: { left: 2, right: 0 }, borderColor: css('--surface-1'),
+      })),
+    },
+    options: baseOptions({
+      plugins: { ...baseOptions().plugins, legend: { ...baseOptions().plugins.legend, display: true, position: 'top', align: 'start' },
+        tooltip: { ...baseOptions().plugins.tooltip, callbacks: { title: (it) => `Semana de ${it[0].label}` } } },
+    }),
   });
 
-  const stages = openByStage(deals);
-  hbar('c-res-funnel', stages.map((s) => s[0]), stages.map((s) => s[1].n), 'Negócios');
-
-  const byPredio = new Map();
-  for (const d of wonNow) byPredio.set(d.predio || 'Sem prédio', (byPredio.get(d.predio || 'Sem prédio') || 0) + 1);
-  const top = [...byPredio].sort((a, b) => b[1] - a[1]).slice(0, 10);
-  hbar('c-res-predio', top.map((t) => t[0]), top.map((t) => t[1]), 'Reservas ganhas');
-
-  // Histórico (snapshots): soma das etapas em aberto por dia
-  const pipes = $('f-pipeline').value ? [$('f-pipeline').value] : pipelinesOf('reservas');
-  const byDay = new Map();
-  for (const s of data.snapshots) {
-    if (!pipes.includes(s.pipeline_id)) continue;
-    const st = data.stageMap.get(`${s.pipeline_id}|${s.stage_id}`);
-    if (!st || st.is_closed) continue;
-    byDay.set(s.snapshot_date, (byDay.get(s.snapshot_date) || 0) + s.deal_count);
-  }
-  const days = [...byDay.keys()].sort();
-  draw('c-res-history', {
-    type: 'line',
-    data: { labels: days.map((d) => fmtDate(d)), datasets: [{ label: 'Em aberto', data: days.map((d) => byDay.get(d)), borderColor: css('--series-1'), backgroundColor: css('--series-1'), borderWidth: 2, pointRadius: days.length > 30 ? 0 : 4, pointHoverRadius: 5, tension: 0.25 }] },
-    options: baseOptions(),
-  });
-
-  const latest = [...won].sort((a, b) => new Date(b.closed_at) - new Date(a.closed_at)).slice(0, 15);
-  table('t-res', [
-    { h: 'Negócio', v: (d) => `<a href="${dealLink(d)}" target="_blank" rel="noopener">${esc(d.deal_name)}</a>` },
+  // Pipeline quente
+  const today = new Date();
+  const hot = deals.filter((d) => !d._closed && !d.reserva_at && (d.credito_at || d.elegivel_at))
+    .map((d) => ({ ...d, _since: d.stage_entered_at || d.elegivel_at || d.credito_at }))
+    .sort((a, b) => (b.elegivel_at ? 1 : 0) - (a.elegivel_at ? 1 : 0) || new Date(a._since) - new Date(b._since));
+  table('t-res-pipe', [
+    { h: 'Lead', v: (d) => `<a href="${dealLink(d)}" target="_blank" rel="noopener">${esc(d.deal_name)}</a>` },
+    { h: 'Etapa atual', v: (d) => esc(d._stage) },
+    { h: 'Dias na etapa', num: true, v: (d) => { const n = Math.floor((today - new Date(d._since)) / DAY); return `<span class="pill ${n >= 7 ? 'urgent' : ''}">${n}</span>`; } },
     { h: 'Prédio', v: (d) => esc(d.predio || '—') },
     { h: 'Responsável', v: (d) => esc(data.ownerMap.get(d.owner_id) || '—') },
-    { h: 'Fechado em', v: (d) => fmtDate(d.closed_at) },
-    { h: 'Check-in', v: (d) => fmtDate(d.checkin_date) },
+  ], hot.slice(0, 30), 'Ninguém em análise de crédito ou elegível agora.');
+  $('t-res-pipe-count').textContent = hot.length > 30 ? `Mostrando 30 de ${hot.length} · elegíveis primeiro, mais antigos no topo` : `${hot.length} leads · elegíveis primeiro, mais antigos no topo`;
+
+  const byPredio = new Map();
+  for (const d of now[3]) byPredio.set(d.predio || 'Sem prédio', (byPredio.get(d.predio || 'Sem prédio') || 0) + 1);
+  const top = [...byPredio].sort((a, b) => b[1] - a[1]).slice(0, 10);
+  hbar('c-res-predio', top.map((t) => t[0]), top.map((t) => t[1]), 'Reservas');
+
+  const latest = deals.filter((d) => d.reserva_at).sort((a, b) => new Date(b.reserva_at) - new Date(a.reserva_at)).slice(0, 10);
+  table('t-res', [
+    { h: 'Lead', v: (d) => `<a href="${dealLink(d)}" target="_blank" rel="noopener">${esc(d.deal_name)}</a>` },
+    { h: 'Reserva em', v: (d) => fmtDate(d.reserva_at) },
+    { h: 'Prédio', v: (d) => esc(d.predio || '—') },
     { h: 'Mensalidade', num: true, v: (d) => fmtBRL(d.mensalidade ?? d.amount) },
-  ], latest, 'Nenhuma reserva ganha ainda.');
+  ], latest, 'Nenhuma reserva ainda.');
 }
 
 // ---------------------------------------------------------------- Renovação
@@ -324,7 +372,6 @@ function renderRenovacao() {
 function render() {
   $('tab-reservas').hidden = tab !== 'reservas';
   $('tab-renovacao').hidden = tab !== 'renovacao';
-  $('f-pipeline-wrap').hidden = tab !== 'reservas';
   document.querySelectorAll('.tabs button').forEach((b) => b.setAttribute('aria-selected', String(b.dataset.tab === tab)));
   try {
     tab === 'reservas' ? renderReservas() : renderRenovacao();
@@ -353,7 +400,7 @@ async function startApp() {
 }
 
 document.querySelectorAll('.tabs button').forEach((b) => b.addEventListener('click', () => { tab = b.dataset.tab; render(); }));
-['f-period', 'f-pipeline', 'f-predio', 'f-owner'].forEach((id) => $(id).addEventListener('change', render));
+['f-period', 'f-predio', 'f-owner'].forEach((id) => $(id).addEventListener('change', render));
 matchMedia('(prefers-color-scheme: dark)').addEventListener('change', () => data && render());
 
 $('logout').addEventListener('click', async () => { if (db) await db.auth.signOut(); location.reload(); });
@@ -379,24 +426,39 @@ function demoData() {
   let seed = 42;
   const rnd = () => ((seed = (seed * 16807) % 2147483647) / 2147483647);
   const pick = (a) => a[Math.floor(rnd() * a.length)];
-  const P = { v: '959041329', mf: '934984222', r: '964548995' };
+  const P = { v: '959041329', r: '964548995' };
   const S = (pipeline_id, pipeline_label, list) => list.map(([stage_id, stage_label, is_closed, is_won], i) => ({ pipeline_id, pipeline_label, stage_id, stage_label, display_order: i, is_closed, is_won }));
   const stages = [
     ...S(P.v, 'Funil de Vendas Yuca', [['a', 'Lead Novo'], ['b', 'Tentativa'], ['c', 'Sucesso no contato'], ['d', 'Negociação/Fechamento'], ['e', 'Análise de crédito'], ['f', 'Elegível'], ['g', 'Ganho', true, true], ['h', 'Perdido', true, false]]),
-    ...S(P.mf, '(Vendas) Moradia Flexível', [['a', 'Lead Novo'], ['b', 'Contato/Qualificação'], ['c', 'Negociação/Fechamento'], ['g', 'Ganho', true, true], ['h', 'Perdido', true, false]]),
     ...S(P.r, 'Renovação', [['a', 'A vencer (D-60)'], ['b', 'Tentativa'], ['c', 'Sucesso no contato'], ['d', 'Negociação'], ['e', 'Em assinatura'], ['g', 'Renovado', true, true], ['t', 'Transferido', true, true], ['x', 'Estendido', true, true], ['h', 'Não renova', true, false]]),
   ];
   const owners = [['1', 'Ana'], ['2', 'Bruno'], ['3', 'Carla'], ['4', 'Diego']].map(([owner_id, name]) => ({ owner_id, name }));
   const predios = ['360 Paraíso', '360 Luz', '360 Brooklin', '360 Sé', '360 Moema', '360 Pamplona', '360 República', 'Collection Paulista'];
   const deals = [];
   const now = Date.now();
+  const iso = (t) => new Date(t).toISOString();
   for (let i = 0; i < 900; i++) {
-    const pipe = rnd() < 0.8 ? P.v : P.mf;
-    const r = rnd();
-    const stage = r < 0.12 ? 'g' : r < 0.6 ? 'h' : pick(['a', 'b', 'c', 'd', pipe === P.v ? 'e' : 'c']);
     const created = now - rnd() * 170 * DAY;
-    const closed = ['g', 'h'].includes(stage) ? Math.min(now, created + rnd() * 25 * DAY) : null;
-    deals.push({ deal_id: String(1000 + i), pipeline_id: pipe, stage_id: stage, deal_name: `Reserva ${1000 + i}`, owner_id: pick(owners).owner_id, predio: pick(predios), mensalidade: 2500 + Math.round(rnd() * 3500), created_at: new Date(created).toISOString(), closed_at: closed && new Date(closed).toISOString(), checkin_date: closed && new Date(closed + 10 * DAY).toISOString().slice(0, 10) });
+    const d = { deal_id: String(1000 + i), pipeline_id: P.v, deal_name: `Lead ${1000 + i}`, owner_id: pick(owners).owner_id, predio: pick(predios), mensalidade: 2500 + Math.round(rnd() * 3500), created_at: iso(created) };
+    let t = created + rnd() * 3 * DAY;
+    let stage = rnd() < 0.55 ? 'h' : pick(['a', 'b', 'c', 'd']);
+    if (rnd() < 0.45 && t < now) {
+      d.has_application = true; d.application_at = iso(t); stage = rnd() < 0.4 ? 'h' : 'd';
+      t += rnd() * 5 * DAY;
+      if (rnd() < 0.55 && t < now) {
+        d.credito_at = iso(t); stage = rnd() < 0.3 ? 'h' : 'e';
+        t += rnd() * 6 * DAY;
+        if (rnd() < 0.6 && t < now) {
+          d.elegivel_at = iso(t); stage = 'f';
+          t += rnd() * 8 * DAY;
+          if (rnd() < 0.65 && t < now) { d.reserva_at = iso(t); stage = 'g'; d.closed_at = d.reserva_at; }
+        }
+      }
+    }
+    d.stage_id = stage;
+    if (stage === 'h') d.closed_at = iso(Math.min(now, t + rnd() * 10 * DAY));
+    d.stage_entered_at = d.reserva_at || d.elegivel_at || d.credito_at || d.application_at || d.created_at;
+    deals.push(d);
   }
   for (let i = 0; i < 220; i++) {
     const fim = now + (rnd() * 200 - 100) * DAY;
@@ -409,7 +471,6 @@ function demoData() {
   for (let i = 60; i >= 0; i--) {
     const d = new Date(now - i * DAY).toISOString().slice(0, 10);
     snapshots.push({ snapshot_date: d, pipeline_id: P.v, stage_id: 'c', deal_count: 180 + Math.round(40 * Math.sin(i / 8) + rnd() * 15) });
-    snapshots.push({ snapshot_date: d, pipeline_id: P.mf, stage_id: 'b', deal_count: 30 + Math.round(rnd() * 8) });
   }
   return { stages, owners, deals, snapshots, lastRun: null };
 }

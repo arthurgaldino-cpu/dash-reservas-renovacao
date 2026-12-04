@@ -48,11 +48,23 @@ create table if not exists public.deals (
   renovacao_prazo         text,
   renovacao_mensalidade   numeric,
   renovacao_desconto      numeric,
+  -- funil de conversão (Funil de Vendas Yuca): 1ª vez que chegou em cada etapa
+  has_application         boolean,
+  application_at          timestamptz,
+  credito_at              timestamptz,
+  elegivel_at             timestamptz,
+  reserva_at              timestamptz,
   raw                     jsonb,
   synced_at               timestamptz not null default now()
 );
 create index if not exists deals_pipeline_idx  on public.deals (pipeline_id, stage_id);
 create index if not exists deals_closed_idx    on public.deals (closed_at);
+-- (se você já tinha rodado uma versão antiga deste arquivo)
+alter table public.deals add column if not exists has_application boolean;
+alter table public.deals add column if not exists application_at timestamptz;
+alter table public.deals add column if not exists credito_at timestamptz;
+alter table public.deals add column if not exists elegivel_at timestamptz;
+alter table public.deals add column if not exists reserva_at timestamptz;
 create index if not exists deals_fim_idx       on public.deals (fim_contrato);
 
 -- Foto diária: quantos negócios em cada etapa (gera o histórico)

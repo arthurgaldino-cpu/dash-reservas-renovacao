@@ -13,8 +13,16 @@ const { HUBSPOT_TOKEN, SUPABASE_URL, SUPABASE_SERVICE_KEY } = process.env;
 // Funis acompanhados (ids do portal HubSpot da Yuca)
 export const DEFAULT_PIPELINES = {
   '959041329': 'reservas',  // Funil de Vendas Yuca
-  '934984222': 'reservas',  // (Vendas) Moradia Flexível
   '964548995': 'renovacao', // Renovação
+};
+
+// Funil de conversão do Funil de Vendas Yuca.
+// Um negócio "chegou" numa etapa se entrou nela ou em alguma etapa depois dela.
+const VENDAS_PIPELINE = '959041329';
+const MILESTONES = {
+  credito_at:  ['1481814589', '1481814590', '1481814591'], // Análise de crédito, Elegível, Ganho
+  elegivel_at: ['1481814590', '1481814591'],               // Elegível, Ganho
+  reserva_at:  ['1481814591'],                             // Ganho
 };
 const PIPELINE_IDS = (process.env.PIPELINE_IDS || Object.keys(DEFAULT_PIPELINES).join(','))
   .split(',').map((s) => s.trim()).filter(Boolean);
@@ -27,6 +35,7 @@ const PROPS = [
   'motivo_de_perda__moradia_flexivel', 'lost_lost_principal',
   'renovacao_fim_contrato', 'renovacao_caminho', 'renovacao_prazo',
   'valor_da_mensalidade_acordada__renovacao', 'renovacao_desconto',
+  'auto_id_da_application',
 ];
 
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
@@ -156,6 +165,36 @@ async function fetchDeals() {
   return all;
 }
 
+// Histórico de etapa e da application (para o funil de conversão).
+// A batch read aceita até 50 negócios por chamada quando pede histórico.
+async function fetchMilestones(ids) {
+  const out = new Map();
+  for (let i = 0; i < ids.length; i += 50) {
+    const data = await hubspot('/crm/v3/objects/deals/batch/read', {
+      method: 'POST',
+      body: JSON.stringify({
+        inputs: ids.slice(i, i + 50).map((id) => ({ id })),
+        properties: ['dealstage'],
+        propertiesWithHistory: ['dealstage', 'auto_id_da_application'],
+      }),
+    });
+    for (const d of data.results) {
+      const h = d.propertiesWithHistory || {};
+      const first = (entries, test) => {
+        const ts = (entries || []).filter((e) => test(e.value)).map((e) => new Date(e.timestamp).getTime());
+        return ts.length ? new Date(Math.min(...ts)).toISOString() : null;
+      };
+      const m = { application_at: first(h.auto_id_da_application, (v) => !!v) };
+      for (const [col, stages] of Object.entries(MILESTONES)) m[col] = first(h.dealstage, (v) => stages.includes(v));
+      // Quem entrou em análise sem application registrada conta como application naquela data
+      if (!m.application_at && m.credito_at) m.application_at = m.credito_at;
+      out.set(d.id, m);
+    }
+    await sleep(150);
+  }
+  return out;
+}
+
 function toRow(d, syncedAt) {
   const p = d.properties;
   return {
@@ -180,6 +219,11 @@ function toRow(d, syncedAt) {
     renovacao_prazo: p.renovacao_prazo || null,
     renovacao_mensalidade: num(p.valor_da_mensalidade_acordada__renovacao),
     renovacao_desconto: num(p.renovacao_desconto),
+    has_application: !!p.auto_id_da_application,
+    application_at: null,
+    credito_at: null,
+    elegivel_at: null,
+    reserva_at: null,
     raw: p,
     synced_at: syncedAt,
   };
@@ -194,6 +238,9 @@ async function main() {
     const owners = await syncOwners();
     const deals = (await fetchDeals()).map((d) => toRow(d, syncedAt));
     if (deals.length === 0) throw new Error('HubSpot devolveu 0 negócios — abortando para não apagar o banco');
+    const vendas = deals.filter((d) => d.pipeline_id === VENDAS_PIPELINE);
+    const milestones = await fetchMilestones(vendas.map((d) => d.deal_id));
+    for (const d of vendas) Object.assign(d, milestones.get(d.deal_id) || {});
     await upsert('deals', deals, 'deal_id');
 
     // Remove negócios apagados no HubSpot ou que saíram dos funis

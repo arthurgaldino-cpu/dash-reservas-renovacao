@@ -1,6 +1,6 @@
 # Dash Reservas & Renovação
 
-Dashboard pessoal que acompanha **reservas** (Funil de Vendas Yuca e (Vendas) Moradia Flexível) e **renovações** (funil Renovação) do HubSpot.
+Dashboard pessoal que acompanha o **funil de reservas** (Funil de Vendas Yuca: Application → Análise de crédito → Elegível → Reserva) e as **renovações** (funil Renovação) do HubSpot.
 
 ```
 HubSpot ──(todo dia 06:00 BRT)──► GitHub Actions ──► Supabase (Postgres) ──► Site (GitHub Pages) com login
@@ -64,11 +64,22 @@ Precisa ser Super Admin do HubSpot (ou pedir a um).
 - Se o sync falhar, o GitHub manda e-mail e o erro aparece no topo do dash.
 
 ## Como os números são calculados
-- **Reserva ganha** = negócio numa etapa fechada com probabilidade 100% (ex.: "Ganho"), contada pela *data de fechamento*.
-- **Taxa de conversão** = ganhas ÷ (ganhas + perdidas) fechadas no período.
-- **Taxa de renovação** = (Renovado + Transferido + Estendido) ÷ todos os fechados no período no funil Renovação.
-- **Vencem em 30/60 dias** = negócios abertos no funil Renovação com *Fim do contrato atual* (`renovacao_fim_contrato`) dentro da janela.
-- **Histórico** = foto diária da quantidade por etapa (tabela `stage_snapshots`). Começa a acumular a partir do primeiro sync.
+**Reservas (Funil de Vendas Yuca)** — o sync lê o histórico de etapas de cada negócio e guarda a 1ª vez que ele chegou em cada marco:
+| Marco | Quando conta |
+|---|---|
+| Application | 1ª vez que `[Auto] Id da Application` foi preenchido (se faltar, usa a entrada em Análise de crédito) |
+| Análise de crédito | 1ª entrada em *Análise de crédito (Documentação)*, *Elegível* ou *Ganho* |
+| Elegível | 1ª entrada em *Elegível* ou *Ganho* |
+| Reserva | 1ª entrada em *Ganho* |
+
+"Chegou em uma etapa" inclui quem pulou etapas (ex.: foi direto para Elegível também conta em Análise de crédito).
+- **Cartões do topo**: quantos leads chegaram em cada marco dentro do período, e a % sobre o marco anterior.
+- **Funil de conversão**: pega as applications criadas no período e mostra até onde elas chegaram até hoje (coorte).
+- **Tempo entre etapas**: mediana de dias entre um marco e o seguinte.
+
+**Renovação**
+- **Taxa de renovação** = (Renovado + Transferido + Estendido) ÷ todos os fechados no período.
+- **Vencem em 30/60 dias** = negócios abertos com *Fim do contrato atual* dentro da janela.
 
 ## Mudar funis ou campos
 - Funis acompanhados: `DEFAULT_PIPELINES` em `sync/sync.mjs` e `PIPELINES` em `web/config.js`.
