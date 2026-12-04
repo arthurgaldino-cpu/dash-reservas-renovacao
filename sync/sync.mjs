@@ -36,7 +36,7 @@ const PROPS = [
   'renovacao_fim_contrato', 'renovacao_caminho', 'renovacao_prazo',
   'valor_da_mensalidade_acordada__renovacao', 'renovacao_desconto',
   'auto_id_da_application', 'link_da_application',
-  'nivel_calor_opps',
+  'nivel_calor_opps', 'pipedrive_deal_id',
 ];
 
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
@@ -241,6 +241,7 @@ function toRow(d, syncedAt) {
     renovacao_mensalidade: num(p.valor_da_mensalidade_acordada__renovacao),
     renovacao_desconto: num(p.renovacao_desconto),
     has_application: !!(p.auto_id_da_application || p.link_da_application),
+    pipedrive_id: p.pipedrive_deal_id ? String(p.pipedrive_deal_id) : null,
     calor: p.nivel_calor_opps ? CALOR_LABELS[p.nivel_calor_opps] || p.nivel_calor_opps : null,
     stage_first: null,
     application_at: null,

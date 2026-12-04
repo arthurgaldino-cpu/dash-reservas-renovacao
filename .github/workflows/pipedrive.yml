@@ -1,0 +1,38 @@
+name: Importar Pipedrive
+
+# Carga histórica do Pipedrive. Roda só quando você clica em "Run workflow".
+on:
+  workflow_dispatch:
+    inputs:
+      desde:
+        description: 'Importar negócios criados a partir de (AAAA-MM-DD)'
+        default: '2025-01-01'
+        required: true
+      historico:
+        description: 'Histórico de etapas: funil (quem passou do contato) ou todos (mais lento)'
+        default: 'funil'
+        required: true
+
+concurrency:
+  group: import-pipedrive
+  cancel-in-progress: false
+
+permissions:
+  contents: read
+
+jobs:
+  importar:
+    runs-on: ubuntu-latest
+    timeout-minutes: 300
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 20
+      - run: node sync/pipedrive.mjs
+        env:
+          PIPEDRIVE_TOKEN: ${{ secrets.PIPEDRIVE_TOKEN }}
+          SUPABASE_URL: ${{ secrets.SUPABASE_URL }}
+          SUPABASE_SERVICE_KEY: ${{ secrets.SUPABASE_SERVICE_KEY }}
+          PD_DESDE: ${{ inputs.desde }}
+          PD_HISTORICO: ${{ inputs.historico }}

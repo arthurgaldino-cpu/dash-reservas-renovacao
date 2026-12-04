@@ -69,6 +69,34 @@ alter table public.deals add column if not exists elegivel_at timestamptz;
 alter table public.deals add column if not exists reserva_at timestamptz;
 alter table public.deals add column if not exists stage_first jsonb;
 alter table public.deals add column if not exists calor text;
+alter table public.deals add column if not exists pipedrive_id text;  -- [Pipedrive] ID do negócio
+
+-- Histórico do Pipedrive (carga sob demanda, workflow "Importar Pipedrive").
+-- Etapas já traduzidas para as do Funil de Vendas Yuca no HubSpot.
+create table if not exists public.pipedrive_deals (
+  deal_id          text primary key,   -- "pd-<id>"
+  pipedrive_id     text not null,
+  pipeline_id      text not null,      -- funil do HubSpot equivalente
+  pd_pipeline      text,               -- funil de origem no Pipedrive
+  stage_id         text not null,
+  deal_name        text,
+  owner_id         text,
+  predio           text,
+  amount           numeric,
+  mensalidade      numeric,
+  created_at       timestamptz,
+  closed_at        timestamptz,
+  stage_entered_at timestamptz,
+  motivo_perda     text,
+  has_application  boolean,
+  application_at   timestamptz,
+  credito_at       timestamptz,
+  elegivel_at      timestamptz,
+  reserva_at       timestamptz,
+  stage_first      jsonb,
+  calor            text,
+  synced_at        timestamptz not null default now()
+);
 create index if not exists deals_fim_idx       on public.deals (fim_contrato);
 
 -- Foto diária: quantos negócios em cada etapa (gera o histórico)
@@ -113,7 +141,7 @@ $$;
 do $$
 declare t text;
 begin
-  foreach t in array array['pipeline_stages','owners','deals','stage_snapshots','sync_runs','allowed_emails']
+  foreach t in array array['pipeline_stages','owners','deals','stage_snapshots','sync_runs','allowed_emails','pipedrive_deals']
   loop
     execute format('alter table public.%I enable row level security', t);
     execute format('drop policy if exists "read_allowed" on public.%I', t);

@@ -84,6 +84,23 @@ Controles no topo da aba:
 - **Na Produção a % pode passar de 100%**: os leads que chegaram numa etapa nesta semana podem ter vindo da etapa anterior em semanas passadas. Para a conversão "de verdade" de um grupo, use a Safra.
 - **Tempo entre etapas**: mediana de dias entre uma etapa e a seguinte.
 
+**Histórico do Pipedrive**
+Antes da migração (09/11/2026) o funil vivia no Pipedrive. O workflow **Importar Pipedrive** (GitHub → Actions → *Importar Pipedrive* → *Run workflow*) copia os negócios dos funis *Funil de Vendas* e *Fechamento* criados desde a data escolhida (padrão 2025-01-01) para a tabela `pipedrive_deals`. Precisa do secret `PIPEDRIVE_TOKEN` (Pipedrive → Preferências pessoais → API).
+| Pipedrive | Dash |
+|---|---|
+| Novo lead, Form Incompleto | Lead |
+| Tentativa de contato | Tentativa |
+| Sucesso no contato | Sucesso no contato |
+| Negociação, Quarto Bloqueado | Negociação |
+| Documentação | Análise de crédito |
+| Elegível | Elegível |
+| Reserva / ganho | Reserva |
+| Stand By | Em espera (fora da progressão) |
+
+- O histórico de etapas (changelog) é lido para quem passou do contato ou tem application; para o resto vale a etapa atual. Rode com `historico = todos` para ler de todos (mais lento).
+- No site, **Fonte**: *Só HubSpot* (padrão), *HubSpot + histórico Pipedrive* ou *Só Pipedrive*. O histórico só é baixado quando você escolhe uma opção com Pipedrive.
+- Negócio que foi migrado para o HubSpot (campo *[Pipedrive] ID do negócio*) conta uma vez só, pelo HubSpot.
+
 **Renovação**
 - **Taxa de renovação** = (Renovado + Transferido + Estendido) ÷ todos os fechados no período.
 - **Vencem em 30/60 dias** = negócios abertos com *Fim do contrato atual* dentro da janela.

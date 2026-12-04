@@ -49,6 +49,7 @@
             <option value="365">Últimos 12 meses</option>
             <option value="ytd">Este ano</option>
             <option value="lastm">Mês passado</option>
+            <option value="since2025">Desde jan/2025</option>
             <option value="custom">Personalizado…</option>
           </select>
         </label>
@@ -57,6 +58,13 @@
         </label>
         <label class="custom-range" hidden>Até
           <input type="date" id="f-to">
+        </label>
+        <label>Fonte
+          <select id="f-fonte">
+            <option value="hs" selected>Só HubSpot</option>
+            <option value="all">HubSpot + histórico Pipedrive</option>
+            <option value="pd">Só Pipedrive</option>
+          </select>
         </label>
         <label>Prédio
           <select id="f-predio"><option value="">Todos</option></select>
@@ -68,6 +76,8 @@
           <select id="f-calor"><option value="">Todos</option></select>
         </label>
       </div>
+
+      <p id="pd-status" class="muted small section-note" hidden></p>
 
       <!-- Reservas -->
       <section id="tab-reservas" class="tab">

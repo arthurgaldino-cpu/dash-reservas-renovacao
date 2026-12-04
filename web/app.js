@@ -18,7 +18,9 @@ const fmtPct = (n) => (n == null || !isFinite(n) ? '—' : `${(n * 100).toLocale
 const fmtDate = (d) => (d ? new Date(d.length === 10 ? d + 'T12:00:00' : d).toLocaleDateString('pt-BR') : '—');
 const startOfDay = (d) => { const x = new Date(d); x.setHours(0, 0, 0, 0); return x; };
 const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
-const dealLink = (d) => `https://app.hubspot.com/contacts/${CFG.HUBSPOT_PORTAL_ID}/record/0-3/${d.deal_id}`;
+const dealLink = (d) => (d._src === 'pipedrive'
+  ? `https://${CFG.PIPEDRIVE_DOMAIN || 'yucamarketing'}.pipedrive.com/deal/${d.pipedrive_id}`
+  : `https://app.hubspot.com/contacts/${CFG.HUBSPOT_PORTAL_ID}/record/0-3/${d.deal_id}`);
 
 function showError(msg) {
   const el = $('error');
@@ -47,7 +49,8 @@ function periodRange() {
     const s = new Date(end.getFullYear(), end.getMonth() - 1, 1), e = new Date(end.getFullYear(), end.getMonth(), 1);
     return { start: s, end: e, prevStart: new Date(end.getFullYear(), end.getMonth() - 2, 1), prevEnd: s };
   }
-  if (v === 'mtd') start = new Date(end.getFullYear(), end.getMonth(), 1);
+  if (v === 'since2025') start = new Date(2025, 0, 1);
+  else if (v === 'mtd') start = new Date(end.getFullYear(), end.getMonth(), 1);
   else if (v === 'ytd') start = new Date(end.getFullYear(), 0, 1);
   else start = new Date(startOfDay(end).getTime() - (Number(v) - 1) * DAY);
   const len = end - start;
@@ -70,7 +73,7 @@ async function fetchAll(table, columns, build = (q) => q) {
 async function loadData() {
   if (DEMO) return demoData();
   const since = new Date(Date.now() - 180 * DAY).toISOString().slice(0, 10);
-  const cols = 'deal_id,pipeline_id,stage_id,deal_name,owner_id,predio,amount,mensalidade,created_at,closed_at,stage_entered_at,checkin_date,checkout_date,status_reserva,motivo_perda,fim_contrato,renovacao_caminho,renovacao_prazo,renovacao_mensalidade,renovacao_desconto,has_application,application_at,credito_at,elegivel_at,reserva_at,stage_first,calor';
+  const cols = 'deal_id,pipeline_id,stage_id,deal_name,owner_id,predio,amount,mensalidade,created_at,closed_at,stage_entered_at,checkin_date,checkout_date,status_reserva,motivo_perda,fim_contrato,renovacao_caminho,renovacao_prazo,renovacao_mensalidade,renovacao_desconto,has_application,application_at,credito_at,elegivel_at,reserva_at,stage_first,calor,pipedrive_id';
   const [stages, owners, deals, snapshots, runs] = await Promise.all([
     fetchAll('pipeline_stages', '*'),
     fetchAll('owners', '*'),
@@ -82,10 +85,52 @@ async function loadData() {
   return { stages, owners, deals, snapshots, lastRun: runs[0] };
 }
 
+// Histórico do Pipedrive: só é baixado quando a Fonte inclui Pipedrive
+let pdState = 'idle'; // idle | loading | ok
+const PD_COLS = 'deal_id,pipedrive_id,pipeline_id,pd_pipeline,stage_id,deal_name,owner_id,predio,amount,mensalidade,created_at,closed_at,stage_entered_at,motivo_perda,has_application,application_at,credito_at,elegivel_at,reserva_at,stage_first,calor';
+async function loadPipedrive() {
+  if (pdState !== 'idle') return;
+  pdState = 'loading';
+  $('pd-status').hidden = false;
+  $('pd-status').textContent = 'Carregando histórico do Pipedrive…';
+  try {
+    let rows;
+    if (DEMO) rows = demoPipedrive();
+    else {
+      const { count, error } = await db.from('pipedrive_deals').select('deal_id', { count: 'exact', head: true });
+      if (error) throw error;
+      const pages = Array.from({ length: Math.ceil((count || 0) / 1000) }, (_, i) => i);
+      rows = [];
+      for (let i = 0; i < pages.length; i += 6) {
+        const part = await Promise.all(pages.slice(i, i + 6).map((p) =>
+          db.from('pipedrive_deals').select(PD_COLS).order('deal_id').range(p * 1000, p * 1000 + 999)
+            .then((r) => { if (r.error) throw r.error; return r.data; })));
+        part.forEach((r) => rows.push(...r));
+        $('pd-status').textContent = `Carregando histórico do Pipedrive… ${fmtInt(rows.length)} de ${fmtInt(count)}`;
+      }
+    }
+    // Negócio que já existe no HubSpot (migrado) vale o do HubSpot
+    const migrated = new Set(data.deals.map((d) => d.pipedrive_id).filter(Boolean));
+    const fresh = rows.filter((r) => !migrated.has(String(r.pipedrive_id)));
+    fresh.forEach((r) => (r._src = 'pipedrive'));
+    data.deals.push(...fresh);
+    indexData();
+    pdState = 'ok';
+    $('pd-status').textContent = rows.length
+      ? `Pipedrive: ${fmtInt(fresh.length)} negócios de histórico (${fmtInt(rows.length - fresh.length)} já estavam no HubSpot e contam só uma vez)`
+      : 'O histórico do Pipedrive ainda não foi importado (GitHub → Actions → Importar Pipedrive).';
+    fillFilters(true);
+  } catch (e) {
+    pdState = 'idle';
+    $('pd-status').textContent = 'Não consegui carregar o Pipedrive: ' + (e.message || e);
+  }
+}
+
 function indexData() {
   data.stageMap = new Map(data.stages.map((s) => [`${s.pipeline_id}|${s.stage_id}`, s]));
   data.ownerMap = new Map(data.owners.map((o) => [o.owner_id, o.name]));
   for (const d of data.deals) {
+    d._src = d._src || 'hubspot';
     const s = data.stageMap.get(`${d.pipeline_id}|${d.stage_id}`) || {};
     d._stage = s.stage_label || d.stage_id;
     d._order = s.display_order ?? 99;
@@ -100,7 +145,8 @@ function indexData() {
 function pipelinesOf(kind) { return CFG.PIPELINES[kind]; }
 function pipelineLabel(id) { return data.stages.find((s) => s.pipeline_id === id)?.pipeline_label || id; }
 
-function fillFilters() {
+function fillFilters(keep = false) {
+  const prev = keep ? ['f-predio', 'f-owner', 'f-calor'].map((id) => [id, $(id).value]) : [];
   const predios = [...new Set(data.deals.map((d) => d.predio).filter(Boolean))].sort();
   $('f-predio').innerHTML = `<option value="">Todos</option>` + predios.map((p) => `<option>${esc(p)}</option>`).join('');
 
@@ -111,6 +157,7 @@ function fillFilters() {
   const calores = [...new Set(data.deals.map((d) => d.calor).filter(Boolean))].sort((a, b) => a.localeCompare(b, 'pt-BR', { numeric: true }));
   $('f-calor').innerHTML = `<option value="">Todos</option><option value="!1">Tirar calor 1</option><option value="!">Sem calor preenchido</option>` +
     calores.map((c) => `<option value="=${esc(c)}">Só ${esc(c)}</option>`).join('');
+  for (const [id, v] of prev) if ([...$(id).options].some((o) => o.value === v)) $(id).value = v;
 }
 
 // "Calor 1" = opção que começa com 1 (ex.: "1. Não está respondendo")
@@ -127,7 +174,9 @@ function filtered(kind) {
   const predio = $('f-predio').value;
   const owner = $('f-owner').value;
   const calor = $('f-calor').value;
+  const fonte = $('f-fonte').value;
   return data.deals.filter((d) =>
+    (kind !== 'reservas' || fonte === 'all' || (fonte === 'pd' ? d._src === 'pipedrive' : d._src === 'hubspot')) &&
     pipes.includes(d.pipeline_id) && (!predio || d.predio === predio) && (!owner || d.owner_id === owner) && calorOk(d, calor));
 }
 
@@ -455,7 +504,7 @@ function renderReservas() {
 
   // ---- quem está perto de virar reserva
   const today = new Date();
-  const hot = deals.filter((d) => !d._closed && !d.reserva_at && (d.credito_at || d.elegivel_at))
+  const hot = deals.filter((d) => d._src === 'hubspot' && !d._closed && !d.reserva_at && (d.credito_at || d.elegivel_at))
     .map((d) => ({ ...d, _since: d.stage_entered_at || d.elegivel_at || d.credito_at }))
     .sort((a, b) => (b.elegivel_at ? 1 : 0) - (a.elegivel_at ? 1 : 0) || new Date(a._since) - new Date(b._since));
   table('t-res-pipe', [
@@ -607,6 +656,11 @@ async function startApp() {
 
 document.querySelectorAll('.tabs button').forEach((b) => b.addEventListener('click', () => { tab = b.dataset.tab; render(); }));
 ['f-predio', 'f-owner', 'f-calor', 'f-from', 'f-to'].forEach((id) => $(id).addEventListener('change', render));
+$('f-fonte').addEventListener('change', async () => {
+  if ($('f-fonte').value !== 'hs') { $('pd-status').hidden = false; await loadPipedrive(); }
+  else $('pd-status').hidden = true;
+  render();
+});
 $('f-period').addEventListener('change', () => {
   const custom = $('f-period').value === 'custom';
   if (custom && !$('f-from').value) {
@@ -640,6 +694,32 @@ if (DEMO) {
 }
 
 // ---------------------------------------------------------------- demo
+function demoPipedrive() {
+  let seed = 7;
+  const rnd = () => ((seed = (seed * 16807) % 2147483647) / 2147483647);
+  const V = ['a', 'b', 'c', 'd', 'e', 'f', 'g'];
+  const pass = [0.8, 0.65, 0.7, 0.4, 0.55, 0.55];
+  const iso = (t) => new Date(t).toISOString();
+  const start = new Date(2025, 0, 1).getTime(), stop = new Date(2026, 10, 9).getTime();
+  const out = [];
+  for (let i = 0; i < 6000; i++) {
+    const created = start + rnd() * (stop - start);
+    const d = { deal_id: `pd-${i}`, pipedrive_id: String(300000 + i), pipeline_id: '959041329', deal_name: `Lead PD ${i}`, owner_id: 'o1', mensalidade: 3000, created_at: iso(created), stage_first: { a: iso(created) } };
+    let t = created, k = 0;
+    while (k < 6 && rnd() < pass[k]) { t += rnd() * [1, 2, 3, 4, 6, 8][k] * DAY; k++; d.stage_first[V[k]] = iso(t); }
+    d.has_application = k >= 4 && rnd() < 0.8;
+    if (d.has_application) d.application_at = d.stage_first.e || d.stage_first.d;
+    d.credito_at = d.stage_first.e || d.stage_first.f || d.stage_first.g || null;
+    d.elegivel_at = d.stage_first.f || d.stage_first.g || null;
+    d.reserva_at = d.stage_first.g || null;
+    d.stage_id = k === 6 ? 'g' : 'h';
+    d.closed_at = iso(t);
+    d.stage_entered_at = iso(t);
+    out.push(d);
+  }
+  return out;
+}
+
 function demoData() {
   let seed = 42;
   const rnd = () => ((seed = (seed * 16807) % 2147483647) / 2147483647);
