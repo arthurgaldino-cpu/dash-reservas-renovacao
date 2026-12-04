@@ -1,0 +1,25 @@
+name: Sync HubSpot
+
+on:
+  schedule:
+    - cron: '0 9 * * *'   # todo dia 06:00 (horário de Brasília)
+  workflow_dispatch: {}   # botão "Run workflow" para rodar na hora
+
+concurrency:
+  group: sync-hubspot
+  cancel-in-progress: false
+
+jobs:
+  sync:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 20
+      - run: node sync/sync.mjs
+        env:
+          HUBSPOT_TOKEN: ${{ secrets.HUBSPOT_TOKEN }}
+          SUPABASE_URL: ${{ secrets.SUPABASE_URL }}
+          SUPABASE_SERVICE_KEY: ${{ secrets.SUPABASE_SERVICE_KEY }}

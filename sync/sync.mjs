@@ -1,0 +1,236 @@
+// Sync diário HubSpot -> Supabase.
+// Roda no GitHub Actions (Node 20+, sem dependências).
+//
+// Variáveis de ambiente:
+//   HUBSPOT_TOKEN           token do Private App (escopos: crm.objects.deals.read, crm.objects.owners.read)
+//   SUPABASE_URL            https://xxxx.supabase.co
+//   SUPABASE_SERVICE_KEY    service_role key (secreta! só no GitHub Secrets)
+//   PIPELINE_IDS            opcional, ids separados por vírgula (padrão abaixo)
+
+const HUBSPOT = 'https://api.hubapi.com';
+const { HUBSPOT_TOKEN, SUPABASE_URL, SUPABASE_SERVICE_KEY } = process.env;
+
+// Funis acompanhados (ids do portal HubSpot da Yuca)
+export const DEFAULT_PIPELINES = {
+  '959041329': 'reservas',  // Funil de Vendas Yuca
+  '934984222': 'reservas',  // (Vendas) Moradia Flexível
+  '964548995': 'renovacao', // Renovação
+};
+const PIPELINE_IDS = (process.env.PIPELINE_IDS || Object.keys(DEFAULT_PIPELINES).join(','))
+  .split(',').map((s) => s.trim()).filter(Boolean);
+
+const PROPS = [
+  'dealname', 'pipeline', 'dealstage', 'hubspot_owner_id', 'predio', 'amount',
+  'valor_de_mensalidade_acordada', 'createdate', 'closedate', 'hs_lastmodifieddate',
+  'hs_v2_date_entered_current_stage',
+  'data_de_entrada__checkin', 'data_de_saida__checkout', 'status_da_reserva',
+  'motivo_de_perda__moradia_flexivel', 'lost_lost_principal',
+  'renovacao_fim_contrato', 'renovacao_caminho', 'renovacao_prazo',
+  'valor_da_mensalidade_acordada__renovacao', 'renovacao_desconto',
+];
+
+const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+
+function need(name) {
+  if (!process.env[name]) throw new Error(`Falta a variável de ambiente ${name}`);
+}
+
+async function hubspot(path, init = {}, attempt = 1) {
+  const res = await fetch(HUBSPOT + path, {
+    ...init,
+    headers: {
+      Authorization: `Bearer ${HUBSPOT_TOKEN}`,
+      'Content-Type': 'application/json',
+      ...(init.headers || {}),
+    },
+  });
+  if ((res.status === 429 || res.status >= 500) && attempt <= 5) {
+    await sleep(1000 * 2 ** attempt);
+    return hubspot(path, init, attempt + 1);
+  }
+  if (!res.ok) throw new Error(`HubSpot ${res.status} em ${path}: ${await res.text()}`);
+  return res.json();
+}
+
+async function supabase(path, { method = 'GET', body, prefer } = {}) {
+  const res = await fetch(`${SUPABASE_URL}/rest/v1/${path}`, {
+    method,
+    headers: {
+      apikey: SUPABASE_SERVICE_KEY,
+      Authorization: `Bearer ${SUPABASE_SERVICE_KEY}`,
+      'Content-Type': 'application/json',
+      ...(prefer ? { Prefer: prefer } : {}),
+    },
+    body: body ? JSON.stringify(body) : undefined,
+  });
+  if (!res.ok) throw new Error(`Supabase ${res.status} em ${method} ${path}: ${await res.text()}`);
+  const text = await res.text();
+  return text ? JSON.parse(text) : null;
+}
+
+async function upsert(table, rows, conflict) {
+  for (let i = 0; i < rows.length; i += 500) {
+    await supabase(`${table}?on_conflict=${conflict}`, {
+      method: 'POST',
+      body: rows.slice(i, i + 500),
+      prefer: 'resolution=merge-duplicates,return=minimal',
+    });
+  }
+}
+
+const num = (v) => (v === null || v === undefined || v === '' || isNaN(Number(v)) ? null : Number(v));
+const day = (v) => (v ? String(v).slice(0, 10) : null);
+const ts = (v) => (v ? new Date(isNaN(Number(v)) ? v : Number(v)).toISOString() : null);
+
+// "Hoje" no fuso de São Paulo
+const todaySP = () => new Intl.DateTimeFormat('en-CA', { timeZone: 'America/Sao_Paulo' }).format(new Date());
+
+async function syncStages() {
+  const { results } = await hubspot('/crm/v3/pipelines/deals');
+  const rows = [];
+  for (const p of results) {
+    if (!PIPELINE_IDS.includes(p.id)) continue;
+    for (const s of p.stages) {
+      const prob = num(s.metadata?.probability);
+      const closed = String(s.metadata?.isClosed) === 'true';
+      rows.push({
+        pipeline_id: p.id,
+        pipeline_label: p.label.trim(),
+        stage_id: s.id,
+        stage_label: s.label.trim(),
+        display_order: s.displayOrder,
+        probability: prob,
+        is_closed: closed,
+        is_won: closed && prob === 1,
+      });
+    }
+  }
+  await upsert('pipeline_stages', rows, 'pipeline_id,stage_id');
+  return rows;
+}
+
+async function syncOwners() {
+  const rows = [];
+  let after;
+  do {
+    const q = new URLSearchParams({ limit: '100', archived: 'false', ...(after ? { after } : {}) });
+    const data = await hubspot(`/crm/v3/owners?${q}`);
+    for (const o of data.results) {
+      rows.push({
+        owner_id: String(o.id),
+        name: [o.firstName, o.lastName].filter(Boolean).join(' ') || o.email,
+        email: o.email,
+      });
+    }
+    after = data.paging?.next?.after;
+  } while (after);
+  await upsert('owners', rows, 'owner_id');
+  return rows.length;
+}
+
+// Busca todos os negócios dos funis. Pagina por hs_object_id para
+// fugir do limite de 10.000 resultados da Search API.
+async function fetchDeals() {
+  const all = [];
+  let lastId = '0';
+  for (;;) {
+    const data = await hubspot('/crm/v3/objects/deals/search', {
+      method: 'POST',
+      body: JSON.stringify({
+        filterGroups: [{
+          filters: [
+            { propertyName: 'pipeline', operator: 'IN', values: PIPELINE_IDS },
+            { propertyName: 'hs_object_id', operator: 'GT', value: lastId },
+          ],
+        }],
+        sorts: [{ propertyName: 'hs_object_id', direction: 'ASCENDING' }],
+        properties: PROPS,
+        limit: 200,
+      }),
+    });
+    all.push(...data.results);
+    if (data.results.length < 200) break;
+    lastId = data.results.at(-1).id;
+    await sleep(250); // Search API: ~5 req/s
+  }
+  return all;
+}
+
+function toRow(d, syncedAt) {
+  const p = d.properties;
+  return {
+    deal_id: d.id,
+    pipeline_id: p.pipeline,
+    stage_id: p.dealstage,
+    deal_name: p.dealname,
+    owner_id: p.hubspot_owner_id || null,
+    predio: p.predio || null,
+    amount: num(p.amount),
+    mensalidade: num(p.valor_de_mensalidade_acordada),
+    created_at: ts(p.createdate),
+    closed_at: ts(p.closedate),
+    stage_entered_at: ts(p.hs_v2_date_entered_current_stage),
+    updated_at: ts(p.hs_lastmodifieddate),
+    checkin_date: day(p.data_de_entrada__checkin),
+    checkout_date: day(p.data_de_saida__checkout),
+    status_reserva: p.status_da_reserva || null,
+    motivo_perda: p.motivo_de_perda__moradia_flexivel || p.lost_lost_principal || null,
+    fim_contrato: day(p.renovacao_fim_contrato),
+    renovacao_caminho: p.renovacao_caminho || null,
+    renovacao_prazo: p.renovacao_prazo || null,
+    renovacao_mensalidade: num(p.valor_da_mensalidade_acordada__renovacao),
+    renovacao_desconto: num(p.renovacao_desconto),
+    raw: p,
+    synced_at: syncedAt,
+  };
+}
+
+async function main() {
+  ['HUBSPOT_TOKEN', 'SUPABASE_URL', 'SUPABASE_SERVICE_KEY'].forEach(need);
+  const [run] = await supabase('sync_runs', { method: 'POST', body: {}, prefer: 'return=representation' });
+  const syncedAt = new Date().toISOString();
+  try {
+    await syncStages();
+    const owners = await syncOwners();
+    const deals = (await fetchDeals()).map((d) => toRow(d, syncedAt));
+    if (deals.length === 0) throw new Error('HubSpot devolveu 0 negócios — abortando para não apagar o banco');
+    await upsert('deals', deals, 'deal_id');
+
+    // Remove negócios apagados no HubSpot ou que saíram dos funis
+    await supabase(`deals?synced_at=lt.${encodeURIComponent(syncedAt)}`, { method: 'DELETE', prefer: 'return=minimal' });
+
+    // Foto do dia por etapa
+    const snap = new Map();
+    for (const d of deals) {
+      const k = `${d.pipeline_id}|${d.stage_id}`;
+      const cur = snap.get(k) || { deal_count: 0, amount_sum: 0 };
+      cur.deal_count += 1;
+      cur.amount_sum += d.mensalidade ?? d.amount ?? 0;
+      snap.set(k, cur);
+    }
+    const date = todaySP();
+    await upsert('stage_snapshots', [...snap].map(([k, v]) => {
+      const [pipeline_id, stage_id] = k.split('|');
+      return { snapshot_date: date, pipeline_id, stage_id, ...v };
+    }), 'snapshot_date,pipeline_id,stage_id');
+
+    await supabase(`sync_runs?id=eq.${run.id}`, {
+      method: 'PATCH',
+      body: { status: 'ok', finished_at: new Date().toISOString(), deals_synced: deals.length, message: `${owners} owners` },
+      prefer: 'return=minimal',
+    });
+    console.log(`OK: ${deals.length} negócios, ${owners} owners, foto de ${date}`);
+  } catch (err) {
+    await supabase(`sync_runs?id=eq.${run.id}`, {
+      method: 'PATCH',
+      body: { status: 'error', finished_at: new Date().toISOString(), message: String(err.message).slice(0, 2000) },
+      prefer: 'return=minimal',
+    }).catch(() => {});
+    throw err;
+  }
+}
+
+main().catch((err) => {
+  console.error(err);
+  process.exit(1);
+});

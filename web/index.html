@@ -1,0 +1,89 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <meta name="robots" content="noindex" />
+  <title>Reservas & Renovação</title>
+  <link rel="stylesheet" href="style.css" />
+  <script src="config.js"></script>
+  <script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.6/dist/chart.umd.min.js"></script>
+</head>
+<body>
+  <div class="viz-root">
+    <!-- Login -->
+    <section id="login" class="login" hidden>
+      <div class="card login-card">
+        <h1>Reservas & Renovação</h1>
+        <p class="muted">Entre com seu e-mail. Você vai receber um link de acesso.</p>
+        <form id="login-form">
+          <input id="login-email" type="email" required placeholder="voce@yuca.live" autocomplete="email" />
+          <button type="submit">Enviar link</button>
+        </form>
+        <p id="login-msg" class="muted small" role="status"></p>
+      </div>
+    </section>
+
+    <!-- App -->
+    <main id="app" hidden>
+      <header class="top">
+        <div>
+          <h1>Reservas & Renovação</h1>
+          <p id="last-sync" class="muted small"></p>
+        </div>
+        <nav class="tabs" role="tablist">
+          <button role="tab" data-tab="reservas" aria-selected="true">Reservas</button>
+          <button role="tab" data-tab="renovacao" aria-selected="false">Renovação</button>
+        </nav>
+        <button id="logout" class="ghost small">Sair</button>
+      </header>
+
+      <div class="filters">
+        <label>Período
+          <select id="f-period">
+            <option value="mtd">Este mês</option>
+            <option value="30">Últimos 30 dias</option>
+            <option value="90" selected>Últimos 90 dias</option>
+            <option value="ytd">Este ano</option>
+          </select>
+        </label>
+        <label id="f-pipeline-wrap">Funil
+          <select id="f-pipeline"></select>
+        </label>
+        <label>Prédio
+          <select id="f-predio"><option value="">Todos</option></select>
+        </label>
+        <label>Responsável
+          <select id="f-owner"><option value="">Todos</option></select>
+        </label>
+      </div>
+
+      <!-- Reservas -->
+      <section id="tab-reservas" class="tab">
+        <div class="kpis" id="kpis-reservas"></div>
+        <div class="grid">
+          <div class="card span-2"><h2>Reservas ganhas por semana</h2><p class="muted small">Últimas 12 semanas, pela data de fechamento</p><div class="chart"><canvas id="c-res-weekly"></canvas></div></div>
+          <div class="card"><h2>Funil em aberto, por etapa</h2><div class="chart"><canvas id="c-res-funnel"></canvas></div></div>
+          <div class="card"><h2>Ganhas por prédio</h2><p class="muted small">No período selecionado</p><div class="chart"><canvas id="c-res-predio"></canvas></div></div>
+          <div class="card span-2"><h2>Negócios em aberto ao longo do tempo</h2><p class="muted small">Foto diária tirada pelo sync</p><div class="chart"><canvas id="c-res-history"></canvas></div></div>
+          <div class="card span-2"><h2>Últimas reservas ganhas</h2><div class="table-wrap"><table id="t-res"></table></div></div>
+        </div>
+      </section>
+
+      <!-- Renovação -->
+      <section id="tab-renovacao" class="tab" hidden>
+        <div class="kpis" id="kpis-renovacao"></div>
+        <div class="grid">
+          <div class="card span-2"><h2>Resultado por mês de fim de contrato</h2><p class="muted small">3 meses para trás e 3 para frente</p><div class="chart"><canvas id="c-ren-month"></canvas></div></div>
+          <div class="card"><h2>Renovações em aberto, por etapa</h2><div class="chart"><canvas id="c-ren-funnel"></canvas></div></div>
+          <div class="card"><h2>Caminho escolhido</h2><p class="muted small">Negócios fechados no período</p><div class="chart"><canvas id="c-ren-caminho"></canvas></div></div>
+          <div class="card span-2"><h2>Vencidos ou vencendo nos próximos 60 dias (em aberto)</h2><div class="table-wrap"><table id="t-ren"></table></div></div>
+        </div>
+      </section>
+    </main>
+
+    <p id="error" class="error" hidden></p>
+  </div>
+  <script type="module" src="app.js"></script>
+</body>
+</html>

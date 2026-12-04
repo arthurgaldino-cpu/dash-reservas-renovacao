@@ -1,0 +1,109 @@
+-- =====================================================================
+-- Dash Reservas & Renovação — schema do Supabase
+-- Rode este arquivo inteiro no SQL Editor do Supabase (uma vez).
+-- =====================================================================
+
+-- Etapas dos funis (vem de /crm/v3/pipelines/deals)
+create table if not exists public.pipeline_stages (
+  pipeline_id     text not null,
+  pipeline_label  text not null,
+  stage_id        text not null,
+  stage_label     text not null,
+  display_order   int  not null default 0,
+  probability     numeric,
+  is_closed       boolean not null default false,
+  is_won          boolean not null default false,
+  primary key (pipeline_id, stage_id)
+);
+
+-- Responsáveis (owners) do HubSpot
+create table if not exists public.owners (
+  owner_id  text primary key,
+  name      text,
+  email     text
+);
+
+-- Estado atual de cada negócio (sobrescrito a cada sync)
+create table if not exists public.deals (
+  deal_id                 text primary key,
+  pipeline_id             text not null,
+  stage_id                text not null,
+  deal_name               text,
+  owner_id                text,
+  predio                  text,
+  amount                  numeric,
+  mensalidade             numeric,
+  created_at              timestamptz,
+  closed_at               timestamptz,
+  stage_entered_at        timestamptz,
+  updated_at              timestamptz,
+  -- reservas
+  checkin_date            date,
+  checkout_date           date,
+  status_reserva          text,
+  motivo_perda            text,
+  -- renovação
+  fim_contrato            date,
+  renovacao_caminho       text,
+  renovacao_prazo         text,
+  renovacao_mensalidade   numeric,
+  renovacao_desconto      numeric,
+  raw                     jsonb,
+  synced_at               timestamptz not null default now()
+);
+create index if not exists deals_pipeline_idx  on public.deals (pipeline_id, stage_id);
+create index if not exists deals_closed_idx    on public.deals (closed_at);
+create index if not exists deals_fim_idx       on public.deals (fim_contrato);
+
+-- Foto diária: quantos negócios em cada etapa (gera o histórico)
+create table if not exists public.stage_snapshots (
+  snapshot_date  date not null,
+  pipeline_id    text not null,
+  stage_id       text not null,
+  deal_count     int  not null,
+  amount_sum     numeric,
+  primary key (snapshot_date, pipeline_id, stage_id)
+);
+
+-- Log de cada execução do sync
+create table if not exists public.sync_runs (
+  id           bigserial primary key,
+  started_at   timestamptz not null default now(),
+  finished_at  timestamptz,
+  status       text not null default 'running',
+  deals_synced int,
+  message      text
+);
+
+-- Quem pode ver o dashboard
+create table if not exists public.allowed_emails (
+  email text primary key
+);
+
+-- ---------------------------------------------------------------------
+-- Segurança (RLS): só e-mails da lista allowed_emails conseguem ler.
+-- O script de sync usa a service_role key, que ignora RLS.
+-- ---------------------------------------------------------------------
+create or replace function public.is_allowed()
+returns boolean
+language sql stable security definer set search_path = public
+as $$
+  select exists (
+    select 1 from public.allowed_emails
+    where lower(email) = lower(coalesce(auth.jwt() ->> 'email', ''))
+  );
+$$;
+
+do $$
+declare t text;
+begin
+  foreach t in array array['pipeline_stages','owners','deals','stage_snapshots','sync_runs','allowed_emails']
+  loop
+    execute format('alter table public.%I enable row level security', t);
+    execute format('drop policy if exists "read_allowed" on public.%I', t);
+    execute format('create policy "read_allowed" on public.%I for select to authenticated using (public.is_allowed())', t);
+  end loop;
+end $$;
+
+-- >>> TROQUE pelo seu e-mail (e de quem mais puder ver) <<<
+-- insert into public.allowed_emails (email) values ('seu.email@yuca.live');
