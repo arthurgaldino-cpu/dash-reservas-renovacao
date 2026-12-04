@@ -36,6 +36,7 @@ const PROPS = [
   'renovacao_fim_contrato', 'renovacao_caminho', 'renovacao_prazo',
   'valor_da_mensalidade_acordada__renovacao', 'renovacao_desconto',
   'auto_id_da_application', 'link_da_application',
+  'nivel_calor_opps',
 ];
 
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
@@ -204,6 +205,17 @@ async function fetchMilestones(ids) {
   return out;
 }
 
+// rótulos das opções do campo "Nível Calor OPPs" (valor interno -> texto que aparece no HubSpot)
+let CALOR_LABELS = {};
+async function loadCalorLabels() {
+  try {
+    const prop = await hubspot('/crm/v3/properties/deals/nivel_calor_opps');
+    CALOR_LABELS = Object.fromEntries((prop.options || []).map((o) => [o.value, o.label]));
+  } catch (e) {
+    console.warn('Não consegui ler as opções de nivel_calor_opps:', e.message);
+  }
+}
+
 function toRow(d, syncedAt) {
   const p = d.properties;
   return {
@@ -229,6 +241,7 @@ function toRow(d, syncedAt) {
     renovacao_mensalidade: num(p.valor_da_mensalidade_acordada__renovacao),
     renovacao_desconto: num(p.renovacao_desconto),
     has_application: !!(p.auto_id_da_application || p.link_da_application),
+    calor: p.nivel_calor_opps ? CALOR_LABELS[p.nivel_calor_opps] || p.nivel_calor_opps : null,
     stage_first: null,
     application_at: null,
     credito_at: null,
@@ -246,6 +259,7 @@ async function main() {
   try {
     await syncStages();
     const owners = await syncOwners();
+    await loadCalorLabels();
     const deals = (await fetchDeals()).map((d) => toRow(d, syncedAt));
     if (deals.length === 0) throw new Error('HubSpot devolveu 0 negócios — abortando para não apagar o banco');
     const vendas = deals.filter((d) => d.pipeline_id === VENDAS_PIPELINE);

@@ -70,7 +70,7 @@ async function fetchAll(table, columns, build = (q) => q) {
 async function loadData() {
   if (DEMO) return demoData();
   const since = new Date(Date.now() - 180 * DAY).toISOString().slice(0, 10);
-  const cols = 'deal_id,pipeline_id,stage_id,deal_name,owner_id,predio,amount,mensalidade,created_at,closed_at,stage_entered_at,checkin_date,checkout_date,status_reserva,motivo_perda,fim_contrato,renovacao_caminho,renovacao_prazo,renovacao_mensalidade,renovacao_desconto,has_application,application_at,credito_at,elegivel_at,reserva_at,stage_first';
+  const cols = 'deal_id,pipeline_id,stage_id,deal_name,owner_id,predio,amount,mensalidade,created_at,closed_at,stage_entered_at,checkin_date,checkout_date,status_reserva,motivo_perda,fim_contrato,renovacao_caminho,renovacao_prazo,renovacao_mensalidade,renovacao_desconto,has_application,application_at,credito_at,elegivel_at,reserva_at,stage_first,calor';
   const [stages, owners, deals, snapshots, runs] = await Promise.all([
     fetchAll('pipeline_stages', '*'),
     fetchAll('owners', '*'),
@@ -107,14 +107,28 @@ function fillFilters() {
   const ownerIds = [...new Set(data.deals.map((d) => d.owner_id).filter(Boolean))];
   const owners = ownerIds.map((id) => [id, data.ownerMap.get(id) || id]).sort((a, b) => a[1].localeCompare(b[1]));
   $('f-owner').innerHTML = `<option value="">Todos</option>` + owners.map(([id, n]) => `<option value="${id}">${esc(n)}</option>`).join('');
+
+  const calores = [...new Set(data.deals.map((d) => d.calor).filter(Boolean))].sort((a, b) => a.localeCompare(b, 'pt-BR', { numeric: true }));
+  $('f-calor').innerHTML = `<option value="">Todos</option><option value="!1">Tirar calor 1</option><option value="!">Sem calor preenchido</option>` +
+    calores.map((c) => `<option value="=${esc(c)}">Só ${esc(c)}</option>`).join('');
+}
+
+// "Calor 1" = opção que começa com 1 (ex.: "1. Não está respondendo")
+const isCalor1 = (d) => /^\s*1\b/.test(d.calor || '');
+function calorOk(d, f) {
+  if (!f) return true;
+  if (f === '!1') return !isCalor1(d);
+  if (f === '!') return !d.calor;
+  return d.calor === f.slice(1);
 }
 
 function filtered(kind) {
   const pipes = pipelinesOf(kind);
   const predio = $('f-predio').value;
   const owner = $('f-owner').value;
+  const calor = $('f-calor').value;
   return data.deals.filter((d) =>
-    pipes.includes(d.pipeline_id) && (!predio || d.predio === predio) && (!owner || d.owner_id === owner));
+    pipes.includes(d.pipeline_id) && (!predio || d.predio === predio) && (!owner || d.owner_id === owner) && calorOk(d, calor));
 }
 
 // ---------------------------------------------------------------- charts
@@ -592,7 +606,7 @@ async function startApp() {
 }
 
 document.querySelectorAll('.tabs button').forEach((b) => b.addEventListener('click', () => { tab = b.dataset.tab; render(); }));
-['f-predio', 'f-owner', 'f-from', 'f-to'].forEach((id) => $(id).addEventListener('change', render));
+['f-predio', 'f-owner', 'f-calor', 'f-from', 'f-to'].forEach((id) => $(id).addEventListener('change', render));
 $('f-period').addEventListener('change', () => {
   const custom = $('f-period').value === 'custom';
   if (custom && !$('f-from').value) {
@@ -665,6 +679,8 @@ function demoData() {
     if (d.stage_id === 'g') d.closed_at = d.reserva_at;
     if (dead) d.closed_at = iso(Math.min(now, t + rnd() * 10 * DAY));
     d.stage_entered_at = d.stage_first[V[k]];
+    const rc = rnd();
+    d.calor = rc < 0.08 ? '1. Não está respondendo' : rc < 0.13 ? '2. Negociação apartamentos' : null;
     deals.push(d);
   }
   for (let i = 0; i < 220; i++) {

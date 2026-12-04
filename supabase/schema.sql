@@ -55,6 +55,7 @@ create table if not exists public.deals (
   elegivel_at             timestamptz,
   reserva_at              timestamptz,
   stage_first             jsonb,  -- {stage_id: 1ª entrada}
+  calor                   text,   -- Nível Calor OPPs
   raw                     jsonb,
   synced_at               timestamptz not null default now()
 );
@@ -67,6 +68,7 @@ alter table public.deals add column if not exists credito_at timestamptz;
 alter table public.deals add column if not exists elegivel_at timestamptz;
 alter table public.deals add column if not exists reserva_at timestamptz;
 alter table public.deals add column if not exists stage_first jsonb;
+alter table public.deals add column if not exists calor text;
 create index if not exists deals_fim_idx       on public.deals (fim_contrato);
 
 -- Foto diária: quantos negócios em cada etapa (gera o histórico)
