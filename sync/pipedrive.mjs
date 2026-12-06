@@ -222,6 +222,8 @@ function stageFirst(row, log) {
     mark(STAGE_MAP[d.stage_id], iso(d.stage_change_time || d.add_time));
   }
   if (d.status === 'won') mark(H.ganho, iso(d.won_time));
+  // Reserva só conta se continua ganho (ou parado na etapa Reserva) hoje
+  if (row.stage_id !== H.ganho) delete first[H.ganho];
   return first;
 }
 

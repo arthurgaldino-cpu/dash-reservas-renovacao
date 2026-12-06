@@ -19,6 +19,7 @@ export const DEFAULT_PIPELINES = {
 // Funil de conversão do Funil de Vendas Yuca.
 // Um negócio "chegou" numa etapa se entrou nela ou em alguma etapa depois dela.
 const VENDAS_PIPELINE = '959041329';
+const GANHO = '1481814591';
 const MILESTONES = {
   credito_at:  ['1481814589', '1481814590', '1481814591'], // Análise de crédito, Elegível, Ganho
   elegivel_at: ['1481814590', '1481814591'],               // Elegível, Ganho
@@ -274,6 +275,16 @@ async function main() {
       // data da application = a mais antiga entre o fluxo de checkout e o 1º preenchimento de Id/Link
       if (d._checkout && (!d.application_at || d._checkout < d.application_at)) d.application_at = d._checkout;
       d.has_application = d.has_application || !!d.application_at;
+      // Reserva só conta se o negócio está em Ganho hoje. Quem passou por Ganho e voltou
+      // de etapa (erro) ou foi para Perdido deixa de contar como reserva — e a passagem por
+      // Ganho também não conta como "chegou" em Análise de crédito/Elegível.
+      if (d.stage_id !== GANHO && d.stage_first?.[GANHO]) {
+        delete d.stage_first[GANHO];
+        const minOf = (ids) => ids.map((id) => d.stage_first[id]).filter(Boolean).sort()[0] || null;
+        d.credito_at = minOf(MILESTONES.credito_at);
+        d.elegivel_at = minOf(MILESTONES.elegivel_at);
+        d.reserva_at = null;
+      }
     }
     for (const d of deals) delete d._checkout;
     await upsert('deals', deals, 'deal_id');

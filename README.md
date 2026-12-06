@@ -69,6 +69,8 @@ Precisa ser Super Admin do HubSpot (ou pedir a um).
 
 ## Como os números são calculados
 **Reservas (Funil de Vendas Yuca)**: o sync lê o histórico de etapas de cada negócio e guarda a 1ª vez que ele entrou em cada etapa (`stage_first`).
+**Reserva** = negócio que está em *Ganho* hoje (no Pipedrive: ganho ou parado na etapa Reserva), na data em que entrou em Ganho pela 1ª vez. Quem passou por Ganho e voltou de etapa ou foi para Perdido não conta como reserva, e essa passagem também não conta como "chegou" em Análise de crédito/Elegível. Negócio apagado no HubSpot some do dash no sync seguinte.
+
 "Chegou em uma etapa" = entrou nela **ou em qualquer etapa seguinte** (quem pulou etapa também conta). Perdido e Stand by ficam de fora.
 
 Controles no topo da aba:
