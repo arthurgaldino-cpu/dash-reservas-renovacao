@@ -34,5 +34,6 @@ jobs:
           PIPEDRIVE_TOKEN: ${{ secrets.PIPEDRIVE_TOKEN }}
           SUPABASE_URL: ${{ secrets.SUPABASE_URL }}
           SUPABASE_SERVICE_KEY: ${{ secrets.SUPABASE_SERVICE_KEY }}
+          NODE_OPTIONS: --max-old-space-size=6144
           PD_DESDE: ${{ inputs.desde }}
           PD_HISTORICO: ${{ inputs.historico }}

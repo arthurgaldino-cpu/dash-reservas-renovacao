@@ -152,7 +152,12 @@ async function changelog(id) {
   do {
     const q = new URLSearchParams({ limit: '500', ...(cursor ? { cursor } : {}) });
     const r = await pd(`/api/v1/deals/${id}/changelog?${q}`);
-    out.push(...(r.data || []));
+    // Guarda só o que importa (etapa, status, application): o changelog inteiro estoura a memória
+    for (const c of r.data || []) {
+      if (c.field_key === 'stage_id' || c.field_key === 'status' || c.field_key === F.app_id || c.field_key === F.app_link) {
+        out.push({ field_key: c.field_key, new_value: c.new_value, time: c.time || c.log_time });
+      }
+    }
     cursor = r.additional_data?.next_cursor;
   } while (cursor);
   return out;
