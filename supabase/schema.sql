@@ -97,6 +97,8 @@ create table if not exists public.pipedrive_deals (
   calor            text,
   synced_at        timestamptz not null default now()
 );
+-- Renovações que corriam no Funil de Vendas do Pipedrive (etiqueta "Renovação"): ficam fora do funil de vendas
+alter table public.pipedrive_deals add column if not exists renovacao boolean not null default false;
 create index if not exists deals_fim_idx       on public.deals (fim_contrato);
 
 -- Foto diária: quantos negócios em cada etapa (gera o histórico)
@@ -193,6 +195,7 @@ begin
       (stage_first->>'1481814589')::timestamptz e, (stage_first->>'1481814590')::timestamptz f,
       (stage_first->>'1481814591')::timestamptz g
     from public.pipedrive_deals
+    where not renovacao
   ), r as (
     select *, least(a,b,c,d,e,f,g,created_at) r0, least(b,c,d,e,f,g) r1, least(c,d,e,f,g) r2,
       least(d,e,f,g) r3, least(e,f,g) r4, least(f,g) r5, g r6

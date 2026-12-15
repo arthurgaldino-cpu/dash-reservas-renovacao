@@ -99,6 +99,7 @@ Antes da migração (09/11/2026) o funil vivia no Pipedrive. O workflow **Import
 | Reserva / ganho | Reserva |
 | Stand By | Em espera (fora da progressão) |
 
+- Negócios com a etiqueta **Renovação** (id 770) ficam fora do funil de vendas: são renovações que corriam no mesmo funil e inflavam reservas e applications. Continuam gravados em `pipedrive_deals` (coluna `renovacao`), mas não entram no pacote do site.
 - O histórico de etapas (changelog) é lido para quem passou do contato ou tem application; para o resto vale a etapa atual. Rode com `historico = todos` para ler de todos (mais lento).
 - No site, **Fonte**: *Só HubSpot* (padrão), *HubSpot + histórico Pipedrive* ou *Só Pipedrive*. O histórico só é baixado quando você escolhe uma opção com Pipedrive.
 - O site não lê `pipedrive_deals` direto (são >100 mil linhas): lê o pacote compacto `pipedrive_compact`, montado pela função `rebuild_pipedrive_compact()` no fim da importação. Se mexer em `pipedrive_deals` à mão, rode `select public.rebuild_pipedrive_compact();` no SQL Editor.

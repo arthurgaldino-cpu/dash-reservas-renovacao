@@ -49,6 +49,8 @@ const F = {
   checkout: '543d88d677a53b152904d7ddb0eaf5f024cad375', // [Auto] Fluxo Checkout (data/hora do checkout)
   calor: '7b2850f16fdf7cefe8468b5853108c5cb58c739a',    // Nível Calor OPPs
 };
+// Etiqueta "Renovação": renovações corriam no mesmo Funil de Vendas e não são venda nova
+const LABEL_RENOVACAO = 770;
 
 const need = (k) => { if (!process.env[k]) throw new Error(`Falta a variável ${k}`); };
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
@@ -198,6 +200,7 @@ function toRow(d, owners, calor, syncedAt) {
     application_at: checkoutAt,
     _appField: !!appVal,
     calor: calorRaw == null ? null : calor.get(String(calorRaw)) || String(calorRaw),
+    renovacao: (d.label_ids || []).map(Number).includes(LABEL_RENOVACAO),
     stage_first: null,
     synced_at: syncedAt,
     _pd: d,
@@ -266,6 +269,7 @@ async function main() {
   await upsert('pipedrive_deals', rows, 'deal_id');
   const n = await supabase('rpc/rebuild_pipedrive_compact', { method: 'POST', body: {} });
   console.log(`Pacote compacto para o site: ${n} negócios`);
+  console.log(`Renovações (fora do funil de vendas): ${rows.filter((r) => r.renovacao).length}`);
   console.log(`OK: ${rows.length} negócios do Pipedrive gravados (${precisa.length} com histórico de etapas)`);
 }
 
