@@ -81,7 +81,7 @@ async function loadData() {
     fetchAll('stage_snapshots', '*', (q) => q.gte('snapshot_date', since)),
     db.from('sync_runs').select('*').order('started_at', { ascending: false }).limit(1).then((r) => r.data || []),
   ]);
-  if (!stages.length) throw new Error('Nenhum dado. Seu e-mail está na tabela allowed_emails? O sync já rodou?');
+  if (!stages.length) { const e = new Error('sem acesso'); e.noAccess = true; throw e; }
   return { stages, owners, deals, snapshots, lastRun: runs[0] };
 }
 
@@ -652,12 +652,23 @@ function render() {
   }
 }
 
+// E-mail que entrou mas não está em allowed_emails: o banco devolve 0 linhas (RLS).
+// Mostra um aviso fixo no lugar do dashboard, em vez de gráficos vazios.
+async function showNoAccess() {
+  const { data: { user } } = db ? await db.auth.getUser() : { data: {} };
+  $('app').hidden = true;
+  const box = $('no-access');
+  box.querySelector('[data-email]').textContent = user?.email || 'este e-mail';
+  box.hidden = false;
+}
+
 async function startApp() {
   $('login').hidden = true;
   $('app').hidden = false;
   try {
     data = await loadData();
   } catch (e) {
+    if (e.noAccess) return showNoAccess();
     showError(e.message);
     return;
   }
@@ -691,6 +702,7 @@ $('f-period').addEventListener('change', () => {
 bindReservasControls();
 matchMedia('(prefers-color-scheme: dark)').addEventListener('change', () => data && render());
 
+$('no-access-logout').addEventListener('click', async () => { if (db) await db.auth.signOut(); location.reload(); });
 $('logout').addEventListener('click', async () => { if (db) await db.auth.signOut(); location.reload(); });
 
 $('login-form').addEventListener('submit', async (e) => {
@@ -706,7 +718,7 @@ if (DEMO) {
   db = createClient(CFG.SUPABASE_URL, CFG.SUPABASE_ANON_KEY);
   const { data: { session } } = await db.auth.getSession();
   if (session) startApp(); else $('login').hidden = false;
-  db.auth.onAuthStateChange((evt, s) => { if (evt === 'SIGNED_IN' && s && $('app').hidden) startApp(); });
+  db.auth.onAuthStateChange((evt, s) => { if (evt === 'SIGNED_IN' && s && $('app').hidden && $('no-access').hidden) startApp(); });
 }
 
 // ---------------------------------------------------------------- demo
