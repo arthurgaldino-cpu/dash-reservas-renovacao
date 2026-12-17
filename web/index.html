@@ -15,10 +15,10 @@
     <section id="login" class="login" hidden>
       <div class="card login-card">
         <h1>Reservas & Renovação</h1>
-        <p class="muted">Entre com seu e-mail. Você vai receber um link de acesso.</p>
+        <p class="muted">Digite a senha do time.</p>
         <form id="login-form">
-          <input id="login-email" type="email" required placeholder="voce@yuca.live" autocomplete="email" />
-          <button type="submit">Enviar link</button>
+          <input id="login-pass" type="password" required placeholder="Senha" autocomplete="current-password" />
+          <button type="submit">Entrar</button>
         </form>
         <p id="login-msg" class="muted small" role="status"></p>
       </div>
@@ -148,9 +148,8 @@
     <section id="no-access" class="login" hidden>
       <div class="card login-card">
         <h2>Sem acesso aos dados</h2>
-        <p>Você entrou como <strong data-email></strong>, mas esse e-mail ainda não tem permissão para ver o dashboard.</p>
-        <p class="muted small">Peça ao responsável pelo dashboard para incluir o seu e-mail na lista de acesso. Depois é só recarregar a página.</p>
-        <p><button type="button" id="no-access-logout">Entrar com outro e-mail</button></p>
+        <p>Você entrou como <strong data-email></strong>, mas esse e-mail não tem permissão para ver o dashboard.</p>
+        <p><button type="button" id="no-access-logout">Entrar com a senha do time</button></p>
       </div>
     </section>
 

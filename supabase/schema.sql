@@ -218,3 +218,52 @@ begin
 end $$;
 revoke execute on function public.rebuild_pipedrive_compact() from public, anon, authenticated;
 grant execute on function public.rebuild_pipedrive_compact() to service_role;
+
+-- ---------------------------------------------------------------------
+-- Senha única do time (sem e-mail). O site manda o SHA-256 da senha no
+-- cabeçalho x-dash-key; o banco guarda só um hash com sal (team_key, que
+-- ninguém lê pela API). Para definir ou trocar a senha, no SQL Editor:
+--   select public.set_team_password('a senha nova');
+-- Quem entra por e-mail (allowed_emails) continua funcionando.
+-- ---------------------------------------------------------------------
+create table if not exists public.team_key (
+  id   int primary key default 1 check (id = 1),
+  salt text not null,
+  hash text not null
+);
+alter table public.team_key enable row level security;
+revoke all on public.team_key from anon, authenticated;
+
+create or replace function public.team_key_ok()
+returns boolean language sql stable security definer set search_path = public
+as $$
+  select exists (
+    select 1 from public.team_key k
+    where k.hash = encode(sha256(convert_to(k.salt || coalesce(current_setting('request.headers', true)::json ->> 'x-dash-key', ''), 'UTF8')), 'hex')
+  );
+$$;
+
+create or replace function public.set_team_password(p text)
+returns void language sql security definer set search_path = public
+as $$
+  insert into public.team_key (id, salt, hash)
+  select 1, s, encode(sha256(convert_to(s || encode(sha256(convert_to(p, 'UTF8')), 'hex'), 'UTF8')), 'hex')
+  from (select md5(random()::text || clock_timestamp()::text) s) x
+  on conflict (id) do update set salt = excluded.salt, hash = excluded.hash;
+$$;
+revoke execute on function public.set_team_password(text) from public, anon, authenticated;
+grant execute on function public.team_key_ok() to anon, authenticated;
+
+do $$
+declare t text;
+begin
+  foreach t in array array['pipeline_stages','owners','deals','stage_snapshots','sync_runs','pipedrive_compact']
+  loop
+    execute format('drop policy if exists "read_team" on public.%I', t);
+    execute format('create policy "read_team" on public.%I for select to anon, authenticated using ((select public.team_key_ok()))', t);
+    execute format('grant select on public.%I to anon', t);
+  end loop;
+end $$;
+-- o pacote do Pipedrive é grande: dá mais tempo às leituras do site
+alter role anon set statement_timeout = '15s';
+notify pgrst, 'reload config';

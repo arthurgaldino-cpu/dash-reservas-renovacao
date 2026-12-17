@@ -53,7 +53,9 @@ Precisa ser Super Admin do HubSpot (ou pedir a um).
 ### 4. Site (GitHub Pages)
 1. Repo → **Settings → Pages → Source: GitHub Actions** (já feito).
 2. Edite `web/config.js` com a `SUPABASE_URL` e a `anon key` e faça push (pode commitar: ela é pública, quem protege é o login + RLS). O workflow *Publicar site* republica sozinho.
-3. Abra **https://arthurgaldino-cpu.github.io/dash-reservas-renovacao/**, digite seu e-mail e clique no link que chegar. Funciona no celular também.
+3. Defina a **senha do time** no SQL Editor: `select public.set_team_password('a senha');` (use uma frase longa). Para trocar, rode de novo: quem estiver com a senha antiga volta para a tela de senha.
+4. Abra **https://arthurgaldino-cpu.github.io/dash-reservas-renovacao/** e digite a senha. O navegador guarda o acesso até alguém clicar em *Sair*. Funciona no celular também.
+   - O site guarda e envia só o hash da senha; o banco compara com o hash salvo em `team_key` (que a API não expõe). Os e-mails de `allowed_emails` continuam valendo para quem já entrou pelo link.
 
 ---
 

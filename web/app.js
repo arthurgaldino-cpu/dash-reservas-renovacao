@@ -6,6 +6,14 @@ const $ = (id) => document.getElementById(id);
 const DAY = 86400000;
 
 let db;
+// Senha única do time: o site guarda e envia só o SHA-256 dela (cabeçalho x-dash-key);
+// o banco libera a leitura quando bate com o hash salvo em team_key.
+const KEY_STORE = 'dash-team-key';
+const sha256hex = async (txt) => [...new Uint8Array(await crypto.subtle.digest('SHA-256', new TextEncoder().encode(txt)))]
+  .map((b) => b.toString(16).padStart(2, '0')).join('');
+function connect(key) {
+  db = createClient(CFG.SUPABASE_URL, CFG.SUPABASE_ANON_KEY, key ? { global: { headers: { 'x-dash-key': key } } } : undefined);
+}
 let data; // { stages, owners, deals, snapshots, lastRun }
 let tab = 'reservas';
 const charts = {};
@@ -657,8 +665,15 @@ function render() {
 async function showNoAccess() {
   const { data: { user } } = db ? await db.auth.getUser() : { data: {} };
   $('app').hidden = true;
+  if (!user) {
+    // senha do time inválida (ou trocada): volta para a tela de senha
+    localStorage.removeItem(KEY_STORE);
+    $('login').hidden = false;
+    $('login-msg').textContent = 'A senha do time mudou. Digite a nova senha.';
+    return;
+  }
   const box = $('no-access');
-  box.querySelector('[data-email]').textContent = user?.email || 'este e-mail';
+  box.querySelector('[data-email]').textContent = user.email;
   box.hidden = false;
 }
 
@@ -702,26 +717,32 @@ $('f-period').addEventListener('change', () => {
 bindReservasControls();
 matchMedia('(prefers-color-scheme: dark)').addEventListener('change', () => data && render());
 
-$('no-access-logout').addEventListener('click', async () => { if (db) await db.auth.signOut(); location.reload(); });
-$('logout').addEventListener('click', async () => { if (db) await db.auth.signOut(); location.reload(); });
+$('no-access-logout').addEventListener('click', async () => { localStorage.removeItem(KEY_STORE); if (db) await db.auth.signOut(); location.reload(); });
+$('logout').addEventListener('click', async () => { localStorage.removeItem(KEY_STORE); if (db) await db.auth.signOut(); location.reload(); });
 
 $('login-form').addEventListener('submit', async (e) => {
   e.preventDefault();
-  const email = $('login-email').value.trim();
-  const { error } = await db.auth.signInWithOtp({ email, options: { emailRedirectTo: location.origin + location.pathname, shouldCreateUser: true } });
-  const limite = error && (error.status === 429 || /rate limit/i.test(error.message));
-  $('login-msg').textContent = !error ? 'Pronto! Confira seu e-mail e clique no link (veja também o spam).'
-    : limite ? 'Muitos links enviados na última hora (limite do sistema). Tente de novo em até 1 hora. Se já recebeu um link antes, use o último que chegou.'
-    : `Erro: ${error.message}`;
+  $('login-msg').textContent = 'Conferindo…';
+  const key = await sha256hex($('login-pass').value);
+  connect(key);
+  const { data: ok, error } = await db.rpc('team_key_ok');
+  if (error || !ok) {
+    $('login-msg').textContent = error ? `Erro: ${error.message}` : 'Senha incorreta.';
+    return;
+  }
+  localStorage.setItem(KEY_STORE, key);
+  $('login-pass').value = '';
+  $('login-msg').textContent = '';
+  startApp();
 });
 
 if (DEMO) {
   startApp();
 } else {
-  db = createClient(CFG.SUPABASE_URL, CFG.SUPABASE_ANON_KEY);
+  // Senha do time guardada neste navegador (só o hash) ou sessão antiga por e-mail
+  connect(localStorage.getItem(KEY_STORE));
   const { data: { session } } = await db.auth.getSession();
-  if (session) startApp(); else $('login').hidden = false;
-  db.auth.onAuthStateChange((evt, s) => { if (evt === 'SIGNED_IN' && s && $('app').hidden && $('no-access').hidden) startApp(); });
+  if (session || localStorage.getItem(KEY_STORE)) startApp(); else $('login').hidden = false;
 }
 
 // ---------------------------------------------------------------- demo
