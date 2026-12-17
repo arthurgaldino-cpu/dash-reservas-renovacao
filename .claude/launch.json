@@ -1,6 +1,1 @@
-{
-  "version": "0.0.1",
-  "configurations": [
-    { "name": "web", "runtimeExecutable": "python3", "runtimeArgs": ["-m", "http.server", "5173", "-d", "web"], "port": 5173 }
-  ]
-}
+{ "version": "0.0.1", "configurations": [ { "name": "site", "runtimeExecutable": "python3", "runtimeArgs": ["-m", "http.server", "8765", "-d", "web"], "port": 8765 } ] }

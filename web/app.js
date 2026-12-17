@@ -709,7 +709,10 @@ $('login-form').addEventListener('submit', async (e) => {
   e.preventDefault();
   const email = $('login-email').value.trim();
   const { error } = await db.auth.signInWithOtp({ email, options: { emailRedirectTo: location.origin + location.pathname, shouldCreateUser: true } });
-  $('login-msg').textContent = error ? `Erro: ${error.message}` : 'Pronto! Confira seu e-mail e clique no link.';
+  const limite = error && (error.status === 429 || /rate limit/i.test(error.message));
+  $('login-msg').textContent = !error ? 'Pronto! Confira seu e-mail e clique no link (veja também o spam).'
+    : limite ? 'Muitos links enviados na última hora (limite do sistema). Tente de novo em até 1 hora. Se já recebeu um link antes, use o último que chegou.'
+    : `Erro: ${error.message}`;
 });
 
 if (DEMO) {
