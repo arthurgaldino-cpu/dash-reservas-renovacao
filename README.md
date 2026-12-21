@@ -3,13 +3,13 @@
 Dashboard pessoal que acompanha o **funil de reservas** (Funil de Vendas Yuca: Application → Análise de crédito → Elegível → Reserva) e as **renovações** (funil Renovação) do HubSpot.
 
 ```
-HubSpot ──(todo dia 06:00 BRT)──► GitHub Actions ──► Supabase (Postgres) ──► Site (GitHub Pages) com login
+HubSpot ──(toda hora)──► GitHub Actions ──► Supabase (Postgres) ──► Site (GitHub Pages) com login
 ```
 
 | Pasta | O que é |
 |---|---|
 | `sync/sync.mjs` | Script que puxa os negócios do HubSpot e grava no Supabase (Node 20, sem dependências) |
-| `.github/workflows/sync.yml` | Agenda o sync todo dia + botão para rodar na hora |
+| `.github/workflows/sync.yml` | Agenda o sync toda hora + botão para rodar na hora |
 | `.github/workflows/pages.yml` | Publica a pasta `web/` no GitHub Pages a cada push |
 | `supabase/schema.sql` | Tabelas, histórico diário e regras de acesso (RLS) |
 | `web/` | O site (HTML + JS puro, Chart.js) |
@@ -42,7 +42,7 @@ Precisa ser Super Admin do HubSpot (ou pedir a um).
 4. **Project Settings → API**: anote a `Project URL`, a `anon public` key e a `service_role` key (esta é secreta).
 5. **Authentication → Sign In / Providers → Email**: deixe ligado. Em **Authentication → URL Configuration**, coloque a URL do site (passo 4) (`https://arthurgaldino-cpu.github.io/dash-reservas-renovacao/`) em *Site URL* e em *Redirect URLs*.
 
-### 3. GitHub (código + sync diário)
+### 3. GitHub (código + sync de hora em hora)
 1. Crie um repositório **privado** (ex.: `dash-reservas-renovacao`) e suba esta pasta.
 2. Repo → **Settings → Secrets and variables → Actions → New repository secret**:
    - `HUBSPOT_TOKEN` = token do passo 1
@@ -60,7 +60,7 @@ Precisa ser Super Admin do HubSpot (ou pedir a um).
 ---
 
 ## Dia a dia
-- O sync roda sozinho às 06:00. A hora da última atualização aparece no topo do dash.
+- O sync roda sozinho toda hora (aos 17 minutos; o GitHub às vezes atrasa alguns minutos). A hora da última atualização aparece no topo do dash. O histórico diário (`stage_snapshots`) guarda a última foto de cada dia.
 - Quer atualizar agora? GitHub → Actions → Sync HubSpot → **Run workflow**.
 - Liberar outra pessoa: `insert into public.allowed_emails (email) values ('...');`
 - Se o sync falhar, o GitHub manda e-mail e o erro aparece no topo do dash.
