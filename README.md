@@ -60,7 +60,7 @@ Precisa ser Super Admin do HubSpot (ou pedir a um).
 ---
 
 ## Dia a dia
-- O sync roda sozinho toda hora (aos 17 minutos; o GitHub às vezes atrasa alguns minutos). A hora da última atualização aparece no topo do dash. O histórico diário (`stage_snapshots`) guarda a última foto de cada dia.
+- O sync roda sozinho 2 vezes por hora (aos 17 e 47 minutos). O GitHub às vezes atrasa ou pula execuções agendadas; com duas por hora, uma cobre a outra. Se ficar muito tempo sem atualizar, rode na mão em *Actions → Sync HubSpot → Run workflow*. A hora da última atualização aparece no topo do dash. O histórico diário (`stage_snapshots`) guarda a última foto de cada dia.
 - Quer atualizar agora? GitHub → Actions → Sync HubSpot → **Run workflow**.
 - Liberar outra pessoa: `insert into public.allowed_emails (email) values ('...');`
 - Se o sync falhar, o GitHub manda e-mail e o erro aparece no topo do dash.

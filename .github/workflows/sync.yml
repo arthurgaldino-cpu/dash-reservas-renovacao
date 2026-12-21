@@ -2,7 +2,9 @@ name: Sync HubSpot
 
 on:
   schedule:
-    - cron: '17 * * * *'   # toda hora, aos 17 minutos (fora do pico do GitHub na hora cheia)
+    # 2x por hora (aos 17 e 47 min, fora do pico da hora cheia): o GitHub às vezes
+    # atrasa ou pula execuções agendadas; com duas, uma cobre a outra.
+    - cron: '17,47 * * * *'
   workflow_dispatch: {}   # botão "Run workflow" para rodar na hora
 
 concurrency:
