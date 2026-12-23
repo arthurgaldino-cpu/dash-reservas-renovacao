@@ -169,7 +169,8 @@ grant execute on function public.is_allowed() to authenticated;
 -- calor e application. Reconstruído no fim de cada "Importar Pipedrive".
 -- Cada item: [pipedrive_id, owner_id, calor, has_application, nome*, mensalidade*,
 --             lead, tentativa, sucesso, negociacao, credito, elegivel, reserva, application]
--- (* só para quem virou reserva)
+-- (* mensalidade só para quem virou reserva; nome também para quem tem application,
+--  porque o site conta uma application por pessoa por mês)
 -- ---------------------------------------------------------------------
 create table if not exists public.pipedrive_compact (
   id        int primary key,
@@ -206,7 +207,7 @@ begin
   insert into public.pipedrive_compact (id, built_at, rows, payload)
   select 1, now(), count(*), json_agg(json_build_array(
       pipedrive_id::bigint, owner_id, calor, has_application,
-      case when r6 is not null then deal_name end, case when r6 is not null then mensalidade end,
+      case when r6 is not null or has_application then deal_name end, case when r6 is not null then mensalidade end,
       floor(extract(epoch from r0) / 60)::bigint, floor(extract(epoch from r1) / 60)::bigint,
       floor(extract(epoch from r2) / 60)::bigint, floor(extract(epoch from r3) / 60)::bigint,
       floor(extract(epoch from r4) / 60)::bigint, floor(extract(epoch from r5) / 60)::bigint,

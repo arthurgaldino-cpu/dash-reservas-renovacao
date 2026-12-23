@@ -135,7 +135,7 @@ async function loadPipedrive() {
   }
 }
 
-// [pipedrive_id, owner, calor, has_app, nome, mensalidade, lead…reserva (7), application] — minutos desde 1970
+// [pipedrive_id, owner, calor, has_app, nome (só com application ou reserva), mensalidade, lead…reserva (7), application] — minutos desde 1970
 function fromCompact(x) {
   const t = (v) => (v == null ? null : v * 60000);
   const r = { app: t(x[13]) };
@@ -162,6 +162,41 @@ function indexData() {
     d._closed = !!s.is_closed;
     d._lost = d._closed && !d._won;
     if (pipelinesOf('reservas').includes(d.pipeline_id) && !(d._r && d._src === 'pipedrive')) d._r = reachOf(d);
+  }
+  dedupeApplications();
+}
+
+// Quem é a pessoa do negócio, pelo nome: sem acento, sem maiúsculas e sem o que vem depois de " - "
+// ("Maria Souza -- HIS" = "maria souza"). Nome de uma palavra só ("Ana") não identifica ninguém.
+function personKey(name) {
+  const n = String(name || '').normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase()
+    .split(/\s+-+/)[0].replace(/[^a-z0-9 ]/g, ' ').trim().replace(/\s+/g, ' ');
+  return n.includes(' ') && !/^pipedrive \d+$/.test(n) ? n : null;
+}
+
+// Uma application por pessoa por mês: a mesma pessoa pode abrir vários negócios (um por tentativa).
+// Fica o negócio que foi mais longe, com a data da 1ª application dela no mês. Reservas nunca são
+// descartadas. Nomes com "teste" não contam. Os repetidos continuam na visão Geral, como leads.
+function dedupeApplications() {
+  const groups = new Map();
+  for (const d of data.deals) {
+    if (!d._r || !d.has_application) continue;
+    if (d._app0 === undefined) d._app0 = d._r.app;
+    d._r.app = d._app0;
+    d._appRepetida = /\bteste\b/i.test(d.deal_name || '') && d._r.s6 == null;
+    if (d._appRepetida || d._app0 == null) continue;
+    const p = personKey(d.deal_name);
+    if (!p) continue;
+    const k = `${p}|${bucketKey(d._app0, 'mes')}`;
+    if (groups.has(k)) groups.get(k).push(d); else groups.set(k, [d]);
+  }
+  const depth = (d) => (d._r.s6 != null ? 3 : d._r.s5 != null ? 2 : d._r.s4 != null ? 1 : 0);
+  for (const g of groups.values()) {
+    if (g.length < 2) continue;
+    g.sort((a, b) => depth(b) - depth(a) || a._app0 - b._app0);
+    const first = Math.min(...g.map((d) => d._app0));
+    g.forEach((d, i) => { d._appRepetida = i > 0 && d._r.s6 == null; });
+    g[0]._r.app = first;
   }
 }
 
@@ -374,7 +409,7 @@ function computeMatrix(deals, chain, visao, grao, start, end) {
 
 function segmentDeals() {
   const deals = filtered('reservas');
-  if (ui.recorte === 'com') return deals.filter((d) => d.has_application);
+  if (ui.recorte === 'com') return deals.filter((d) => d.has_application && !d._appRepetida);
   if (ui.recorte === 'sem') return deals.filter((d) => !d.has_application);
   return deals;
 }
