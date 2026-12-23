@@ -60,7 +60,7 @@ Precisa ser Super Admin do HubSpot (ou pedir a um).
 ---
 
 ## Dia a dia
-- O sync roda sozinho 2 vezes por hora (aos 17 e 47 minutos). O GitHub às vezes atrasa ou pula execuções agendadas; com duas por hora, uma cobre a outra. Se ficar muito tempo sem atualizar, rode na mão em *Actions → Sync HubSpot → Run workflow*. A hora da última atualização aparece no topo do dash. O histórico diário (`stage_snapshots`) guarda a última foto de cada dia.
+- O sync roda toda hora (aos 5 minutos): o agendador do Supabase (`supabase/agendador.sql`) manda o GitHub rodar o workflow. A chave do GitHub fica no Vault, com o nome `github_dispatch_token`, e tem validade: quando vencer, crie outra e troque lá. O agendamento do próprio GitHub fica de reserva, mas ele pula a maioria das execuções (na prática, roda a cada 4 a 8 horas). A hora da última atualização aparece no topo do dash. O histórico diário (`stage_snapshots`) guarda a última foto de cada dia.
 - Quer atualizar agora? GitHub → Actions → Sync HubSpot → **Run workflow**.
 - Liberar outra pessoa: `insert into public.allowed_emails (email) values ('...');`
 - Se o sync falhar, o GitHub manda e-mail e o erro aparece no topo do dash.
