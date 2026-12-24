@@ -37,7 +37,7 @@ const PROPS = [
   'renovacao_fim_contrato', 'renovacao_caminho', 'renovacao_prazo',
   'valor_da_mensalidade_acordada__renovacao', 'renovacao_desconto',
   'auto_id_da_application', 'link_da_application',
-  'nivel_calor_opps', 'pipedrive_deal_id', 'auto_fluxo_checkout',
+  'nivel_calor_opps', 'pipedrive_deal_id', 'auto_fluxo_checkout', 'auto_application_produto_selecionado',
 ];
 
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
@@ -179,7 +179,7 @@ async function fetchMilestones(ids) {
       body: JSON.stringify({
         inputs: ids.slice(i, i + 50).map((id) => ({ id })),
         properties: ['dealstage'],
-        propertiesWithHistory: ['dealstage', 'auto_id_da_application', 'link_da_application'],
+        propertiesWithHistory: ['dealstage', 'auto_id_da_application', 'link_da_application', 'auto_application_produto_selecionado'],
       }),
     });
     for (const d of data.results) {
@@ -195,7 +195,11 @@ async function fetchMilestones(ids) {
       }
       for (const k of Object.keys(stage_first)) stage_first[k] = new Date(stage_first[k]).toISOString();
       const appTs = [first(h.auto_id_da_application, (v) => !!v), first(h.link_da_application, (v) => !!v)].filter(Boolean);
-      const m = { stage_first, application_at: appTs.length ? new Date(Math.min(...appTs)).toISOString() : null };
+      const m = {
+        stage_first,
+        _produto: first(h.auto_application_produto_selecionado, (v) => !!v),
+        application_at: appTs.length ? new Date(Math.min(...appTs)).toISOString() : null,
+      };
       for (const [col, stages] of Object.entries(MILESTONES)) {
         const ts = stages.map((st) => stage_first[st]).filter(Boolean).map((x) => new Date(x).getTime());
         m[col] = ts.length ? new Date(Math.min(...ts)).toISOString() : null;
@@ -242,8 +246,8 @@ function toRow(d, syncedAt) {
     renovacao_prazo: p.renovacao_prazo || null,
     renovacao_mensalidade: num(p.valor_da_mensalidade_acordada__renovacao),
     renovacao_desconto: num(p.renovacao_desconto),
-    // Application = passou pelo fluxo de checkout ou tem Id/Link da application (mesma regra do Pipedrive)
-    has_application: !!(p.auto_fluxo_checkout || p.auto_id_da_application || p.link_da_application),
+    // calculado em applicationOf (precisa do histórico)
+    has_application: false,
     _checkout: safeTs(p.auto_fluxo_checkout),
     pipedrive_id: p.pipedrive_deal_id ? String(p.pipedrive_deal_id) : null,
     calor: p.nivel_calor_opps ? CALOR_LABELS[p.nivel_calor_opps] || p.nivel_calor_opps : null,
@@ -255,6 +259,22 @@ function toRow(d, syncedAt) {
     raw: p,
     synced_at: syncedAt,
   };
+}
+
+// Quando o negócio virou application (e se virou).
+// - Nascido no HubSpot: Id/Link da application preenchido ou produto escolhido. Só ter iniciado
+//   o checkout não conta. Data = a mais antiga entre isso e o checkout.
+// - Importado do Pipedrive: regra do Pipedrive, em que o fluxo de checkout já conta. O produto não
+//   conta sozinho, porque veio preenchido na carga de 16/11 (não é uma escolha nova).
+export function applicationOf({ pipedrive_id, application_at, _checkout, _produto }) {
+  const at = [application_at];
+  if (pipedrive_id) at.push(_checkout);
+  else {
+    if (_produto) at.push(new Date(_produto).toISOString());
+    if (at.some(Boolean)) at.push(_checkout);
+  }
+  const first = at.filter(Boolean).sort()[0] || null;
+  return { application_at: first, has_application: !!first };
 }
 
 async function main() {
@@ -271,10 +291,7 @@ async function main() {
     const milestones = await fetchMilestones(vendas.map((d) => d.deal_id));
     for (const d of vendas) {
       Object.assign(d, milestones.get(d.deal_id) || {});
-      // "Com application" = teve Id ou Link da application em algum momento
-      // data da application = a mais antiga entre o fluxo de checkout e o 1º preenchimento de Id/Link
-      if (d._checkout && (!d.application_at || d._checkout < d.application_at)) d.application_at = d._checkout;
-      d.has_application = d.has_application || !!d.application_at;
+      Object.assign(d, applicationOf(d));
       // Reserva só conta se o negócio está em Ganho hoje. Quem passou por Ganho e voltou
       // de etapa (erro) ou foi para Perdido deixa de contar como reserva — e a passagem por
       // Ganho também não conta como "chegou" em Análise de crédito/Elegível.
@@ -286,7 +303,7 @@ async function main() {
         d.reserva_at = null;
       }
     }
-    for (const d of deals) delete d._checkout;
+    for (const d of deals) { delete d._checkout; delete d._produto; }
     await upsert('deals', deals, 'deal_id');
 
     // Remove negócios apagados no HubSpot ou que saíram dos funis
