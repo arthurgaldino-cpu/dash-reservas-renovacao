@@ -687,7 +687,7 @@ function renderRenovacao() {
 let visitas = null;
 let visState = 'idle'; // idle | loading | ok
 let visGrao = 'semana';
-const VIS_COLS = 'id,agendada_para,status,natureza,motivo,consultor,demonstrador,imovel,predio,custo,intencao,portaria,senha,condicao,faxina,manutencao';
+const VIS_COLS = 'id,agendada_para,status,natureza,motivo,consultor,demonstrador,imovel,predio,custo,intencao,portaria,senha,condicao,faxina,manutencao,importada_em';
 const VIS_FILTROS = [['v-consultor', 'consultor'], ['v-demonstrador', 'demonstrador'], ['v-predio', 'predio'], ['v-natureza', 'natureza']];
 const NO_SHOW = 'No show (Visitante)';
 const MOTIVO_VISITANTE = new Set(['Visitante teve imprevisto', NO_SHOW, 'Visitante não está mais interessado', 'Visitante sem disponibilidade', 'Visitante fechou negócio em outro imóvel']);
@@ -708,6 +708,7 @@ async function loadVisitas() {
     for (const v of rows) {
       v._t = new Date(v.agendada_para).getTime();
       v._ok = v.status === 'Realizada';
+      v._semCusto = v.custo == null; // a API da Visitown não informa custo; só o export
       v.custo = Number(v.custo) || 0;
     }
     visitas = rows;
@@ -745,6 +746,7 @@ function resumoVisitas(rows) {
     n: rows.length, ok, nao: rows.length - ok, taxa: rows.length ? ok / rows.length : null,
     noShow: rows.filter((v) => !v._ok && v.motivo === NO_SHOW).length,
     custo: rows.reduce((s, v) => s + v.custo, 0),
+    semCusto: rows.filter((v) => v._semCusto).length,
   };
 }
 
@@ -766,7 +768,9 @@ function renderVisitas() {
   // só compara quando o período anterior inteiro está coberto pelos dados
   const prev = p.prevStart.getTime() >= startOfDay(primeira).getTime() ? resumoVisitas(entre(p.prevStart, p.prevEnd)) : null;
 
-  $('vis-note').textContent = `Visitown, visitas agendadas de ${new Date(primeira).toLocaleDateString('pt-BR')} a ${new Date(ultima).toLocaleDateString('pt-BR')}, sem visitas de teste. ` +
+  const sync = visitas.reduce((m, v) => Math.max(m, v.importada_em ? new Date(v.importada_em).getTime() : 0), 0);
+  $('vis-note').textContent = (sync ? `Atualizado em ${new Date(sync).toLocaleString('pt-BR', { dateStyle: 'short', timeStyle: 'short' })}. ` : '') + `Visitown, visitas agendadas de ${new Date(primeira).toLocaleDateString('pt-BR')} a ${new Date(ultima).toLocaleDateString('pt-BR')}, sem visitas de teste. ` +
+    (now.semCusto ? 'Custo com * é parcial: a API não informa o custo das visitas novas. ' : '') +
     (prev ? 'Setas comparam com o período anterior de mesma duração.' : 'Sem comparação: o período anterior não está todo nos dados.');
 
   // sobe = false: aumento é ruim; null: neutro
@@ -787,7 +791,10 @@ function renderVisitas() {
     card('Não realizadas', fmtInt(now.nao), 'nao', false),
     card('Taxa de realização', fmtPct(now.taxa), 'taxa', true, fmtPct),
     card('Visitante não apareceu', fmtInt(now.noShow), 'noShow', false, fmtInt, share(now.noShow)),
-    card('Custo das visitas', fmtBRL(now.custo), 'custo', null, fmtBRL, now.ok ? `${fmtBRL(now.custo / now.ok)} por visita realizada` : ''),
+    // com visitas sem custo o total é parcial: não dá para comparar nem dividir
+    now.semCusto
+      ? kpi('Custo das visitas', now.semCusto === now.n ? '—' : fmtBRL(now.custo)).replace(/<\/div>$/, `<div class="conv">${now.semCusto === now.n ? 'Só vem no export da Visitown' : `Parcial: ${fmtInt(now.semCusto)} visitas sem custo`}</div></div>`)
+      : card('Custo das visitas', fmtBRL(now.custo), 'custo', null, fmtBRL, now.ok ? `${fmtBRL(now.custo / now.ok)} por visita realizada` : ''),
   ].join('');
 
   // ---- ao longo do tempo (começa na primeira visita dos dados)
@@ -873,7 +880,7 @@ function renderVisitas() {
       { h: 'Não realizadas', num: true, v: (r) => fmtInt(r.nao) },
       { h: 'Taxa', num: true, v: (r) => fmtPct(r.taxa) },
       { h: 'Não apareceu', num: true, v: (r) => fmtInt(r.noShow) },
-      { h: 'Custo', num: true, v: (r) => fmtBRL(r.custo) },
+      { h: 'Custo', num: true, v: (r) => (r.semCusto === r.n ? '—' : fmtBRL(r.custo) + (r.semCusto ? '*' : '')) },
     ], linhas, 'Nenhuma visita no período.');
   };
   porCampo('t-vis-consultor', 'consultor', 'Consultor');

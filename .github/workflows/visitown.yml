@@ -1,0 +1,41 @@
+name: Sync Visitown
+
+# Roda logo depois de cada "Sync HubSpot" (de hora em hora) ou pelo botão "Run workflow".
+on:
+  workflow_run:
+    workflows: ['Sync HubSpot']
+    types: [completed]
+  workflow_dispatch:
+    inputs:
+      modo:
+        description: 'conferir (só compara com o banco) ou gravar'
+        type: choice
+        options: [conferir, gravar]
+        default: conferir
+      dias:
+        description: 'Quantos dias para trás buscar'
+        default: '14'
+
+concurrency:
+  group: sync-visitown
+  cancel-in-progress: false
+
+permissions:
+  contents: read
+
+jobs:
+  visitas:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 20
+      - run: node sync/visitown.mjs
+        env:
+          VISITOWN_API_KEY: ${{ secrets.VISITOWN_API_KEY }}
+          SUPABASE_URL: ${{ secrets.SUPABASE_URL }}
+          SUPABASE_SERVICE_KEY: ${{ secrets.SUPABASE_SERVICE_KEY }}
+          VT_MODO: ${{ inputs.modo || 'gravar' }}
+          VT_DIAS: ${{ inputs.dias || '14' }}

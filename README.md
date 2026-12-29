@@ -122,10 +122,15 @@ Antes da migração (09/11/2026) o funil vivia no Pipedrive. O workflow **Import
 
 ## Aba Visitas (Visitown)
 
-Os dados vêm de um export da Visitown, importado à mão. Não atualiza sozinha.
+O histórico veio de um export da Visitown. Daí em diante, o workflow **Sync Visitown** (`sync/visitown.mjs`) atualiza os últimos 14 dias logo depois de cada Sync HubSpot. Ele precisa do secret `VISITOWN_API_KEY` (Settings → Secrets and variables → Actions); sem o secret, não faz nada.
+
+- Para testar a chave: Actions → **Sync Visitown → Run workflow**, modo `conferir`. Compara com o banco e não grava.
+- A API não informa o custo: visitas novas ficam sem custo até um novo export.
+
+### Importar um export
 
 1. Só na primeira vez: Supabase → **SQL Editor** → cole `supabase/visitas.sql` → **Run**.
 2. Gere o CSV: `python3 visitown/preparar_csv.py ~/Downloads/visits_XXXX.xlsx visitas.csv`. Ele tira nome, telefone, e-mail e comentários dos visitantes e as visitas de teste.
 3. Supabase → **Table Editor → visitas → Insert → Import data from CSV** → `visitas.csv`.
 
-Para atualizar: exporte da Visitown o período **inteiro** de novo, rode `truncate public.visitas;` no SQL Editor e repita os passos 2 e 3.
+Para trocar tudo por um export novo (por exemplo, para trazer os custos): exporte da Visitown o período **inteiro** de novo, rode `truncate public.visitas;` no SQL Editor e repita os passos 2 e 3.
