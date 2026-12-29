@@ -34,6 +34,7 @@
         <nav class="tabs" role="tablist">
           <button role="tab" data-tab="reservas" aria-selected="true">Reservas</button>
           <button role="tab" data-tab="renovacao" aria-selected="false">Renovação</button>
+          <button role="tab" data-tab="visitas" aria-selected="false">Visitas</button>
         </nav>
         <button id="logout" class="ghost small">Sair</button>
       </header>
@@ -59,25 +60,25 @@
         <label class="custom-range" hidden>Até
           <input type="date" id="f-to">
         </label>
-        <label>Fonte
+        <label class="so-negocios">Fonte
           <select id="f-fonte">
             <option value="hs" selected>Só HubSpot</option>
             <option value="all">HubSpot + histórico Pipedrive</option>
             <option value="pd">Só Pipedrive</option>
           </select>
         </label>
-        <label>Prédio
+        <label class="so-negocios">Prédio
           <select id="f-predio"><option value="">Todos</option></select>
         </label>
-        <label>Responsável
+        <label class="so-negocios">Responsável
           <select id="f-owner"><option value="">Todos</option></select>
         </label>
-        <label>Calor
+        <label class="so-negocios">Calor
           <select id="f-calor"><option value="">Todos</option></select>
         </label>
       </div>
 
-      <p id="pd-status" class="muted small section-note" hidden></p>
+      <p id="pd-status" class="muted small section-note so-negocios" hidden></p>
 
       <!-- Reservas -->
       <section id="tab-reservas" class="tab">
@@ -141,6 +142,46 @@
           <div class="card"><h2>Renovações em aberto, por etapa</h2><div class="chart"><canvas id="c-ren-funnel"></canvas></div></div>
           <div class="card"><h2>Caminho escolhido</h2><p class="muted small">Negócios fechados no período</p><div class="chart"><canvas id="c-ren-caminho"></canvas></div></div>
           <div class="card span-2"><h2>Vencidos ou vencendo nos próximos 60 dias (em aberto)</h2><div class="table-wrap"><table id="t-ren"></table></div></div>
+        </div>
+      </section>
+
+      <!-- Visitas (Visitown) -->
+      <section id="tab-visitas" class="tab" hidden>
+        <p id="vis-status" class="muted" role="status"></p>
+        <div id="vis-body" hidden>
+          <div class="filters">
+            <label>Consultor
+              <select id="v-consultor"></select>
+            </label>
+            <label>Demonstrador
+              <select id="v-demonstrador"></select>
+            </label>
+            <label>Empreendimento
+              <select id="v-predio"></select>
+            </label>
+            <label>Tipo
+              <select id="v-natureza"></select>
+            </label>
+            <div class="seg-wrap"><span>Agrupar por</span>
+              <div class="seg" id="v-grao" role="radiogroup">
+                <button data-v="dia" aria-checked="false">Dia</button>
+                <button data-v="semana" aria-checked="true">Semana</button>
+                <button data-v="mes" aria-checked="false">Mês</button>
+              </div></div>
+          </div>
+          <p class="muted small section-note" id="vis-note"></p>
+          <div class="kpis" id="kpis-visitas"></div>
+          <div class="grid">
+            <div class="card span-2"><h2>Realizadas e não realizadas</h2><p class="muted small">Pela data em que a visita estava agendada</p><div class="chart"><canvas id="c-vis-volume"></canvas></div></div>
+            <div class="card span-2"><h2>Taxa de realização</h2><p class="muted small">Realizadas ÷ agendadas</p><div class="chart"><canvas id="c-vis-taxa"></canvas></div></div>
+            <div class="card span-2"><h2>Por que não aconteceram</h2><p class="muted small" id="vis-motivos-sub"></p><div class="chart alto"><canvas id="c-vis-motivos"></canvas></div></div>
+            <div class="card"><h2>Intenção de locação</h2><p class="muted small" id="vis-intencao-sub"></p><div class="chart"><canvas id="c-vis-intencao"></canvas></div></div>
+            <div class="card"><h2>Problemas encontrados na visita</h2><p class="muted small" id="vis-problemas-sub"></p><div class="table-wrap"><table id="t-vis-problemas"></table></div></div>
+            <div class="card span-2"><h2>Por consultor</h2><div class="table-wrap matrix-wrap"><table id="t-vis-consultor" class="matrix"></table></div></div>
+            <div class="card span-2"><h2>Por demonstrador</h2><div class="table-wrap matrix-wrap"><table id="t-vis-demonstrador" class="matrix"></table></div></div>
+            <div class="card span-2"><h2>Por empreendimento</h2><p class="muted small">Nome tirado do código do imóvel na Visitown</p><div class="table-wrap matrix-wrap"><table id="t-vis-predio" class="matrix"></table></div></div>
+            <div class="card span-2"><h2>Últimas não realizadas</h2><div class="table-wrap"><table id="t-vis-ultimas"></table></div></div>
+          </div>
         </div>
       </section>
     </main>

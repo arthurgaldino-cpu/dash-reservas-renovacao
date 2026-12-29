@@ -4,3 +4,7 @@ node_modules/
 .DS_Store
 .vercel
 .claude/
+
+# export da Visitown: não vai para o GitHub
+visitas*.csv
+*.xlsx

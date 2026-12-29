@@ -12,6 +12,8 @@ HubSpot ──(toda hora)──► GitHub Actions ──► Supabase (Postgres) 
 | `.github/workflows/sync.yml` | Agenda o sync toda hora + botão para rodar na hora |
 | `.github/workflows/pages.yml` | Publica a pasta `web/` no GitHub Pages a cada push |
 | `supabase/schema.sql` | Tabelas, histórico diário e regras de acesso (RLS) |
+| `supabase/visitas.sql` | Tabela das visitas da Visitown (aba Visitas) |
+| `visitown/preparar_csv.py` | Transforma o export da Visitown no `visitas.csv`, sem dados pessoais |
 | `web/` | O site (HTML + JS puro, Chart.js) |
 
 Custo: **R$ 0** nos planos gratuitos (Supabase Free, GitHub Actions, GitHub Pages).
@@ -115,3 +117,15 @@ Antes da migração (09/11/2026) o funil vivia no Pipedrive. O workflow **Import
 ## Mudar funis ou campos
 - Funis acompanhados: `DEFAULT_PIPELINES` em `sync/sync.mjs` e `PIPELINES` em `web/config.js`.
 - Campos puxados: lista `PROPS` em `sync/sync.mjs` (todos ficam salvos também na coluna `raw`).
+
+---
+
+## Aba Visitas (Visitown)
+
+Os dados vêm de um export da Visitown, importado à mão. Não atualiza sozinha.
+
+1. Só na primeira vez: Supabase → **SQL Editor** → cole `supabase/visitas.sql` → **Run**.
+2. Gere o CSV: `python3 visitown/preparar_csv.py ~/Downloads/visits_XXXX.xlsx visitas.csv`. Ele tira nome, telefone, e-mail e comentários dos visitantes e as visitas de teste.
+3. Supabase → **Table Editor → visitas → Insert → Import data from CSV** → `visitas.csv`.
+
+Para atualizar: exporte da Visitown o período **inteiro** de novo, rode `truncate public.visitas;` no SQL Editor e repita os passos 2 e 3.

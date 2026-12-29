@@ -124,3 +124,7 @@ td a { color: var(--accent); text-decoration: none; }
 .matrix tr.total td { font-weight: 600; border-bottom: 2px solid var(--axis); }
 .matrix th.pct { color: var(--text-secondary); font-weight: 400; }
 .filters input[type="date"] { min-width: 150px; color: var(--text-primary); }
+
+/* Visitas: os filtros de negócios (fonte, prédio, responsável, calor) não valem para a Visitown */
+#app[data-tab="visitas"] .so-negocios { display: none; }
+.chart.alto { height: 420px; }

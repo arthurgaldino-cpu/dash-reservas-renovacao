@@ -682,13 +682,222 @@ function renderRenovacao() {
   ], due, 'Nenhum contrato vencendo nos próximos 60 dias.');
 }
 
+// ---------------------------------------------------------------- Visitas (Visitown)
+// Tabela visitas: export da Visitown sem dados pessoais (visitown/preparar_csv.py). Só é baixada ao abrir a aba.
+let visitas = null;
+let visState = 'idle'; // idle | loading | ok
+let visGrao = 'semana';
+const VIS_COLS = 'id,agendada_para,status,natureza,motivo,consultor,demonstrador,imovel,predio,custo,intencao,portaria,senha,condicao,faxina,manutencao';
+const VIS_FILTROS = [['v-consultor', 'consultor'], ['v-demonstrador', 'demonstrador'], ['v-predio', 'predio'], ['v-natureza', 'natureza']];
+const NO_SHOW = 'No show (Visitante)';
+const MOTIVO_VISITANTE = new Set(['Visitante teve imprevisto', NO_SHOW, 'Visitante não está mais interessado', 'Visitante sem disponibilidade', 'Visitante fechou negócio em outro imóvel']);
+const MOTIVO_DEMONSTRADOR = new Set(['Nenhum demonstrador disponível', 'Expirou prazo para chegar no imóvel', 'Expirou prazo para aceitar a visita', 'Demonstrador teve imprevisto', 'Demonstrador voltou para solicitadas']);
+const origemMotivo = (m) => (MOTIVO_VISITANTE.has(m) ? 'Visitante' : MOTIVO_DEMONSTRADOR.has(m) ? 'Demonstrador' : 'Imóvel e acesso');
+
+async function loadVisitas() {
+  visState = 'loading';
+  $('vis-status').textContent = 'Carregando visitas…';
+  $('vis-status').hidden = false;
+  try {
+    const rows = DEMO ? demoVisitas() : await fetchAll('visitas', VIS_COLS, (q) => q.order('id'));
+    if (!rows.length) {
+      visState = 'idle';
+      $('vis-status').textContent = 'Nenhuma visita importada ainda. Importe o visitas.csv na tabela "visitas" do Supabase.';
+      return;
+    }
+    for (const v of rows) {
+      v._t = new Date(v.agendada_para).getTime();
+      v._ok = v.status === 'Realizada';
+      v.custo = Number(v.custo) || 0;
+    }
+    visitas = rows;
+    for (const [id, campo] of VIS_FILTROS) {
+      const vals = [...new Set(rows.map((v) => v[campo]).filter(Boolean))].sort((a, b) => a.localeCompare(b, 'pt-BR'));
+      $(id).innerHTML = '<option value="">Todos</option>' + vals.map((x) => `<option>${esc(x)}</option>`).join('');
+    }
+    visState = 'ok';
+    $('vis-status').hidden = true;
+    $('vis-body').hidden = false;
+  } catch (e) {
+    visState = 'idle';
+    $('vis-status').textContent = ['42P01', 'PGRST205'].includes(e.code)
+      ? 'A tabela de visitas ainda não existe. Rode o supabase/visitas.sql no SQL Editor do Supabase.'
+      : 'Não consegui carregar as visitas: ' + (e.message || e);
+    return;
+  }
+  if (tab === 'visitas') render();
+}
+
+function bindVisitasControls() {
+  VIS_FILTROS.forEach(([id]) => $(id).addEventListener('change', render));
+  $('v-grao').addEventListener('click', (e) => {
+    const btn = e.target.closest('button');
+    if (!btn) return;
+    visGrao = btn.dataset.v;
+    $('v-grao').querySelectorAll('button').forEach((b) => b.setAttribute('aria-checked', String(b === btn)));
+    render();
+  });
+}
+
+function resumoVisitas(rows) {
+  const ok = rows.filter((v) => v._ok).length;
+  return {
+    n: rows.length, ok, nao: rows.length - ok, taxa: rows.length ? ok / rows.length : null,
+    noShow: rows.filter((v) => !v._ok && v.motivo === NO_SHOW).length,
+    custo: rows.reduce((s, v) => s + v.custo, 0),
+  };
+}
+
+function renderVisitas() {
+  if (visState === 'idle') { loadVisitas(); return; }
+  if (visState !== 'ok') return;
+
+  const p = periodRange();
+  // visitas de hoje que ainda não chegaram no horário também entram (as já canceladas aparecem no export)
+  const hoje = startOfDay(new Date()).getTime();
+  const end = p.end.getTime() > hoje && p.end.getTime() < hoje + DAY ? new Date(hoje + DAY) : p.end;
+  const filtros = VIS_FILTROS.map(([id, campo]) => [campo, $(id).value]).filter(([, x]) => x);
+  const base = visitas.filter((v) => filtros.every(([campo, x]) => v[campo] === x));
+  const entre = (a, b) => base.filter((v) => v._t >= a.getTime() && v._t < b.getTime());
+  const rows = entre(p.start, end);
+  const primeira = visitas.reduce((m, v) => Math.min(m, v._t), Infinity);
+  const ultima = visitas.reduce((m, v) => Math.max(m, v._t), 0);
+  const now = resumoVisitas(rows);
+  // só compara quando o período anterior inteiro está coberto pelos dados
+  const prev = p.prevStart.getTime() >= startOfDay(primeira).getTime() ? resumoVisitas(entre(p.prevStart, p.prevEnd)) : null;
+
+  $('vis-note').textContent = `Visitown, visitas agendadas de ${new Date(primeira).toLocaleDateString('pt-BR')} a ${new Date(ultima).toLocaleDateString('pt-BR')}, sem visitas de teste. ` +
+    (prev ? 'Setas comparam com o período anterior de mesma duração.' : 'Sem comparação: o período anterior não está todo nos dados.');
+
+  // sobe = false: aumento é ruim; null: neutro
+  const card = (label, value, k, sobe, fmt = fmtInt, sub = '') => {
+    let d = '';
+    if (prev && prev.n && prev[k] != null && now[k] != null) {
+      const diff = now[k] - prev[k];
+      const cls = !diff || sobe === null ? '' : (diff > 0) === sobe ? 'up' : 'down';
+      const txt = k === 'taxa' ? `${(Math.abs(diff) * 100).toLocaleString('pt-BR', { maximumFractionDigits: 1 })} p.p. (antes ${fmt(prev[k])})` : `antes ${fmt(prev[k])}`;
+      d = `<div class="delta ${cls}">${diff > 0 ? '▲' : diff < 0 ? '▼' : '■'} ${esc(txt)}</div>`;
+    }
+    return `<div class="kpi"><div class="label">${esc(label)}</div><div class="value">${value}</div>${sub ? `<div class="conv">${esc(sub)}</div>` : ''}${d}</div>`;
+  };
+  const share = (x) => (now.n ? `${fmtPct(x / now.n)} das agendadas` : '');
+  $('kpis-visitas').innerHTML = [
+    card('Agendadas', fmtInt(now.n), 'n', null),
+    card('Realizadas', fmtInt(now.ok), 'ok', true),
+    card('Não realizadas', fmtInt(now.nao), 'nao', false),
+    card('Taxa de realização', fmtPct(now.taxa), 'taxa', true, fmtPct),
+    card('Visitante não apareceu', fmtInt(now.noShow), 'noShow', false, fmtInt, share(now.noShow)),
+    card('Custo das visitas', fmtBRL(now.custo), 'custo', null, fmtBRL, now.ok ? `${fmtBRL(now.custo / now.ok)} por visita realizada` : ''),
+  ].join('');
+
+  // ---- ao longo do tempo (começa na primeira visita dos dados)
+  const ini = new Date(Math.max(p.start.getTime(), startOfDay(primeira).getTime()));
+  const buckets = bucketList(ini, end, visGrao);
+  const idx = new Map(buckets.map((b, i) => [b, i]));
+  const ok = buckets.map(() => 0), nao = buckets.map(() => 0);
+  for (const v of rows) (v._ok ? ok : nao)[idx.get(bucketKey(v._t, visGrao))]++;
+  const labels = buckets.map((b) => bucketLabel(b, visGrao));
+  const o = baseOptions();
+  const titulo = { title: (items) => (items.length ? bucketLabel(buckets[items[0].dataIndex], visGrao, true) : '') };
+  draw('c-vis-volume', {
+    type: 'bar',
+    data: { labels, datasets: [
+      { label: 'Realizadas', data: ok, ...bar(css('--series-1')) },
+      { label: 'Não realizadas', data: nao, ...bar(css('--series-2')), borderWidth: { top: 2 } },
+    ] },
+    options: baseOptions({
+      plugins: { legend: { ...o.plugins.legend, display: true, position: 'top', align: 'start' }, tooltip: { ...o.plugins.tooltip, callbacks: titulo } },
+      scales: { x: { ...o.scales.x, stacked: true }, y: { ...o.scales.y, stacked: true } },
+    }),
+  });
+  draw('c-vis-taxa', {
+    type: 'line',
+    data: { labels, datasets: [{ label: 'Taxa de realização', data: buckets.map((_, i) => (ok[i] + nao[i] ? ok[i] / (ok[i] + nao[i]) : null)), borderColor: css('--series-1'), backgroundColor: css('--series-1'), borderWidth: 2, pointRadius: 3, spanGaps: true }] },
+    options: baseOptions({
+      plugins: { legend: { display: false }, tooltip: { ...o.plugins.tooltip, callbacks: { ...titulo, label: (c) => `${fmtPct(c.raw)} (${ok[c.dataIndex]} de ${ok[c.dataIndex] + nao[c.dataIndex]})` } } },
+      scales: { x: o.scales.x, y: { ...o.scales.y, max: 1, ticks: { color: css('--text-secondary'), callback: (x) => fmtPct(x) } } },
+    }),
+  });
+
+  // ---- motivos
+  const conta = (arr, f) => { const m = new Map(); for (const v of arr) { const k = f(v); m.set(k, (m.get(k) || 0) + 1); } return m; };
+  const canceladas = rows.filter((v) => !v._ok);
+  const origem = conta(canceladas, (v) => origemMotivo(v.motivo));
+  $('vis-motivos-sub').textContent = canceladas.length
+    ? ['Visitante', 'Imóvel e acesso', 'Demonstrador'].map((k) => `${k}: ${fmtInt(origem.get(k) || 0)} (${fmtPct((origem.get(k) || 0) / canceladas.length)})`).join(' · ')
+    : 'Nenhuma visita não realizada no período';
+  const motivos = [...conta(canceladas, (v) => v.motivo || 'Sem motivo informado')].sort((a, b) => b[1] - a[1]);
+  const top = motivos.slice(0, 12);
+  const resto = motivos.slice(12).reduce((s, m) => s + m[1], 0);
+  if (resto) top.push(['Outros motivos', resto]);
+  hbar('c-vis-motivos', top.map((m) => m[0]), top.map((m) => m[1]), 'Visitas');
+
+  // ---- formulário do demonstrador (só realizadas)
+  const feitas = rows.filter((v) => v._ok);
+  const comInt = feitas.filter((v) => v.intencao);
+  const ints = conta(comInt, (v) => v.intencao);
+  const ORD = ['Muito Alta', 'Alta', 'Baixa', 'Nenhuma', 'Não Sei'];
+  const quentes = (ints.get('Muito Alta') || 0) + (ints.get('Alta') || 0);
+  $('vis-intencao-sub').textContent = comInt.length
+    ? `Avaliação do demonstrador em ${fmtInt(comInt.length)} de ${fmtInt(feitas.length)} realizadas · ${fmtPct(quentes / comInt.length)} alta ou muito alta`
+    : 'Sem respostas no período';
+  hbar('c-vis-intencao', ORD, ORD.map((k) => ints.get(k) || 0), 'Visitas');
+
+  const PROBLEMAS = [
+    ['Senha não funcionou ou precisou de outra', 'senha', (x) => x !== 'Sim, sem problemas'],
+    ['Portaria não liberou ou dificultou', 'portaria', (x) => x !== 'Sim, sem problemas'],
+    ['Precisa de faxina', 'faxina', (x) => x !== 'Não'],
+    ['Precisa de manutenção', 'manutencao', (x) => x !== 'Não'],
+    ['Imóvel em condição regular, ruim ou péssima', 'condicao', (x) => ['Regular', 'Ruim', 'Péssimo'].includes(x)],
+  ].map(([nome, campo, teste]) => {
+    const resp = feitas.filter((v) => v[campo]);
+    return { nome, n: resp.filter((v) => teste(v[campo])).length, resp: resp.length };
+  });
+  $('vis-problemas-sub').textContent = 'Percentual sobre as visitas realizadas em que o demonstrador respondeu a pergunta';
+  table('t-vis-problemas', [
+    { h: 'Problema', v: (r) => esc(r.nome) },
+    { h: 'Visitas', num: true, v: (r) => fmtInt(r.n) },
+    { h: 'Respostas', num: true, v: (r) => fmtInt(r.resp) },
+    { h: '%', num: true, v: (r) => fmtPct(r.resp ? r.n / r.resp : null) },
+  ], PROBLEMAS);
+
+  // ---- tabelas
+  const porCampo = (id, campo, h) => {
+    const g = new Map();
+    for (const v of rows) { const k = v[campo] || 'Não informado'; if (g.has(k)) g.get(k).push(v); else g.set(k, [v]); }
+    const linhas = [...g].map(([nome, vs]) => ({ nome, ...resumoVisitas(vs) })).sort((a, b) => b.n - a.n || a.nome.localeCompare(b.nome, 'pt-BR'));
+    table(id, [
+      { h, v: (r) => esc(r.nome) },
+      { h: 'Agendadas', num: true, v: (r) => fmtInt(r.n) },
+      { h: 'Realizadas', num: true, v: (r) => fmtInt(r.ok) },
+      { h: 'Não realizadas', num: true, v: (r) => fmtInt(r.nao) },
+      { h: 'Taxa', num: true, v: (r) => fmtPct(r.taxa) },
+      { h: 'Não apareceu', num: true, v: (r) => fmtInt(r.noShow) },
+      { h: 'Custo', num: true, v: (r) => fmtBRL(r.custo) },
+    ], linhas, 'Nenhuma visita no período.');
+  };
+  porCampo('t-vis-consultor', 'consultor', 'Consultor');
+  porCampo('t-vis-demonstrador', 'demonstrador', 'Demonstrador');
+  porCampo('t-vis-predio', 'predio', 'Empreendimento');
+
+  table('t-vis-ultimas', [
+    { h: 'Agendada para', v: (v) => new Date(v._t).toLocaleString('pt-BR', { dateStyle: 'short', timeStyle: 'short' }) },
+    { h: 'Imóvel', v: (v) => esc(v.imovel && v.imovel.startsWith('http') ? 'Link do anúncio' : v.imovel || '—') },
+    { h: 'Motivo', v: (v) => esc(v.motivo || '—') },
+    { h: 'Consultor', v: (v) => esc(v.consultor || '—') },
+    { h: 'Demonstrador', v: (v) => esc(v.demonstrador || '—') },
+  ], [...canceladas].sort((a, b) => b._t - a._t).slice(0, 20), 'Nenhuma visita não realizada no período.');
+}
+
 // ---------------------------------------------------------------- app
 function render() {
   $('tab-reservas').hidden = tab !== 'reservas';
   $('tab-renovacao').hidden = tab !== 'renovacao';
+  $('tab-visitas').hidden = tab !== 'visitas';
+  $('app').dataset.tab = tab;
   document.querySelectorAll('.tabs button').forEach((b) => b.setAttribute('aria-selected', String(b.dataset.tab === tab)));
   try {
-    tab === 'reservas' ? renderReservas() : renderRenovacao();
+    ({ reservas: renderReservas, renovacao: renderRenovacao, visitas: renderVisitas })[tab]();
   } catch (e) {
     console.error(e);
     showError('Erro ao montar o dashboard: ' + e.message);
@@ -750,6 +959,7 @@ $('f-period').addEventListener('change', () => {
   render();
 });
 bindReservasControls();
+bindVisitasControls();
 matchMedia('(prefers-color-scheme: dark)').addEventListener('change', () => data && render());
 
 $('no-access-logout').addEventListener('click', async () => { localStorage.removeItem(KEY_STORE); if (db) await db.auth.signOut(); location.reload(); });
@@ -803,6 +1013,26 @@ function demoPipedrive() {
     d.closed_at = iso(t);
     d.stage_entered_at = iso(t);
     out.push(d);
+  }
+  return out;
+}
+
+function demoVisitas() {
+  let seed = 11;
+  const rnd = () => ((seed = (seed * 16807) % 2147483647) / 2147483647);
+  const pick = (a) => a[Math.floor(rnd() * a.length)];
+  const out = [];
+  for (let i = 0; i < 1500; i++) {
+    const ok = rnd() < 0.62;
+    const d = new Date(Date.now() - rnd() * 500 * DAY);
+    const p = pick(['Prédio A', 'Prédio B', 'Prédio C', 'Prédio D']);
+    out.push({
+      id: i, agendada_para: `${ymd(d)}T${pick(['09', '11', '14', '16'])}:00:00`, status: ok ? 'Realizada' : 'Cancelada', natureza: rnd() < 0.94 ? 'Presencial' : 'Videochamada',
+      motivo: ok ? null : pick([...MOTIVO_VISITANTE, ...MOTIVO_DEMONSTRADOR, 'Acesso não autorizado ao imóvel', 'Imóvel indisponível']),
+      consultor: pick(['Ana', 'Bruno', 'Carla']), demonstrador: pick(['Demo 1', 'Demo 2', 'Demo 3', 'Demo 4']), imovel: `${p} ${100 + i % 40}`, predio: p, custo: ok ? 25 : 0,
+      intencao: ok ? pick(['Muito Alta', 'Alta', 'Alta', 'Baixa', 'Não Sei']) : null, condicao: ok ? pick(['Excelente', 'Bom', 'Bom', 'Regular']) : null,
+      senha: ok ? pick(['Sim, sem problemas', 'Sim, sem problemas', 'Não']) : null, portaria: ok ? 'Sim, sem problemas' : null, faxina: ok ? pick(['Não', 'Sim, faxina leve']) : null, manutencao: ok ? 'Não' : null,
+    });
   }
   return out;
 }
