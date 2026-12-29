@@ -69,19 +69,24 @@ export function formulario(resp) {
 }
 
 // ---------------------------------------------------------------- acesso
-async function visitown(path, attempt = 1) {
+async function visitown(path, attempt = 1, max = 5) {
   let res;
   try {
     res = await fetch(API + path, { headers: { apiKey: VISITOWN_API_KEY, 'X-Custom-Lang': 'pt', Accept: 'application/json' } });
   } catch (e) {
-    if (attempt > 5) throw new Error('Visitown fora do ar');
+    if (attempt > max) throw new Error('Visitown fora do ar');
   }
-  if (!res || ((res.status === 429 || res.status >= 500) && attempt <= 5)) {
+  if (!res || (res.status === 429 && attempt <= 5) || (res.status >= 500 && attempt <= max)) {
     await sleep(1000 * 2 ** attempt);
-    return visitown(path, attempt + 1);
+    return visitown(path, attempt + 1, max);
   }
   if (res.status === 401 || res.status === 403) throw new Error(`Visitown recusou a chave (${res.status}). Confira o secret VISITOWN_API_KEY.`);
-  if (!res.ok) throw new Error(`Visitown respondeu ${res.status}`); // sem o corpo: o log é público
+  if (!res.ok) {
+    // o log é público: só a mensagem técnica, sem e-mails nem números
+    const { message } = await res.json().catch(() => ({}));
+    const msg = String(message ?? '').replace(/\S+@\S+/g, '…').replace(/\d+/g, '#').slice(0, 150);
+    throw Object.assign(new Error(`Visitown respondeu ${res.status} em ${path.split('?')[0].replace(/\/\d+$/, '/{id}')}: ${msg}`), { status: res.status });
+  }
   return res.json();
 }
 
@@ -99,14 +104,38 @@ async function supabase(path, { method = 'GET', body, prefer } = {}) {
   return txt ? JSON.parse(txt) : null;
 }
 
-async function visitasDoDia(dia) {
-  const out = [];
-  for (let pageIndex = 0; pageIndex < 50; pageIndex++) {
-    const { data, pagination } = await visitown(`/integration/visit/by-date/${dia}?pageIndex=${pageIndex}&pageSize=100&sort=id&order=ASC`);
-    out.push(...(data || []));
-    if (!data?.length || (pagination?.length != null ? out.length >= pagination.length : data.length < 100)) break;
+// A documentação não diz quais parâmetros esta consulta aceita e alguns dão erro 500:
+// tenta do mais completo ao mais simples e segue com o primeiro que funcionar.
+const FORMAS = [(p) => `?pageIndex=${p}&pageSize=100`, (p) => `?pageIndex=${p}&pageSize=100&sort=scheduledAt&order=ASC`, (p) => (p ? `?pageIndex=${p}` : '')];
+let forma = null;
+async function paginaDoDia(dia, p) {
+  const rota = `/integration/visit/by-date/${dia}`;
+  if (forma != null) return visitown(rota + FORMAS[forma](p));
+  let erro;
+  for (let i = 0; i < FORMAS.length; i++) {
+    try {
+      const r = await visitown(rota + FORMAS[i](p), 1, 2);
+      forma = i;
+      return r;
+    } catch (e) {
+      if (!(e.status === 400 || e.status >= 500)) throw e;
+      console.log(`Forma ${i + 1} de consulta não funcionou: ${e.message}`);
+      erro = e;
+    }
   }
-  return out;
+  throw erro;
+}
+
+async function visitasDoDia(dia) {
+  const out = new Map(); // sem ordenação garantida, uma visita pode repetir entre páginas
+  for (let p = 0, lidas = 0; p < 50; p++) {
+    const { data, pagination } = await paginaDoDia(dia, p);
+    const antes = out.size;
+    for (const v of data || []) out.set(v.id, v);
+    lidas += data?.length || 0;
+    if (!data?.length || out.size === antes || (pagination?.length != null && lidas >= pagination.length)) break;
+  }
+  return [...out.values()];
 }
 
 async function visitasNoBanco() {
