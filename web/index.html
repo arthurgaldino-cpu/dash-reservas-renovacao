@@ -33,6 +33,7 @@
         </div>
         <nav class="tabs" role="tablist">
           <button role="tab" data-tab="reservas" aria-selected="true">Reservas</button>
+          <button role="tab" data-tab="applications" aria-selected="false">Applications</button>
           <button role="tab" data-tab="renovacao" aria-selected="false">Renovação</button>
           <button role="tab" data-tab="visitas" aria-selected="false">Visitas</button>
         </nav>
@@ -107,7 +108,7 @@
           <div class="legend-grid">
             <div><b>Produção</b> — conta cada lead no dia/semana/mês em que ele <i>chegou</i> em cada etapa. A conversão é a razão entre os volumes das duas etapas <i>no mesmo período</i> (ex.: reservas da semana ÷ elegíveis da semana). Mostra o ritmo da operação. Não segue o mesmo lead, então pode passar de 100%.</div>
             <div><b>Safra</b> — agrupa os leads pela data em que entraram na <i>primeira etapa</i> (criação do lead; na visão <i>Com application</i>, criação da application) e mostra quantos <i>desses mesmos leads</i> chegaram em cada etapa até hoje. Mede a qualidade real do funil. Safras recentes ainda estão maturando: a conversão delas tende a subir com o tempo.</div>
-            <div><b>Recortes</b> — <i>Com application</i>: no HubSpot, Id/Link da application preenchido ou produto escolhido; no Pipedrive, também quem passou pelo checkout. Cada pessoa conta uma vez por mês, mesmo com vários negócios. <i>Sem application</i>: nunca teve. <i>Geral</i>: todos.<br><b>Chegou na etapa</b> = entrou nela ou em alguma etapa depois dela (quem pulou etapa também conta).</div>
+            <div><b>Recortes</b> — <i>Com application</i>: Id da Application preenchido (regras completas na aba Applications). No histórico do Pipedrive, também quem passou pelo checkout, uma por pessoa por mês. <i>Sem application</i>: nunca teve. <i>Geral</i>: todos.<br><b>Chegou na etapa</b> = entrou nela ou em alguma etapa depois dela (quem pulou etapa também conta).</div>
           </div>
         </details>
 
@@ -131,6 +132,36 @@
           <div class="card span-2"><h2>Em análise de crédito ou elegíveis agora</h2><p class="muted small" id="t-res-pipe-count"></p><div class="table-wrap"><table id="t-res-pipe"></table></div></div>
           <div class="card"><h2>Reservas por prédio</h2><p class="muted small">No período selecionado</p><div class="chart"><canvas id="c-res-predio"></canvas></div></div>
           <div class="card"><h2>Últimas reservas</h2><div class="table-wrap"><table id="t-res"></table></div></div>
+        </div>
+      </section>
+
+      <!-- Applications -->
+      <section id="tab-applications" class="tab" hidden>
+        <div class="controls">
+          <div class="seg-wrap"><span>Agrupar por</span>
+            <div class="seg" id="a-grao" role="radiogroup">
+              <button data-v="dia" aria-checked="true">Dia</button>
+              <button data-v="semana" aria-checked="false">Semana</button>
+              <button data-v="mes" aria-checked="false">Mês</button>
+            </div></div>
+        </div>
+        <details class="legend">
+          <summary>Como contamos uma application</summary>
+          <div class="legend-grid">
+            <div><b>O que conta</b> — negócio do Funil de Vendas Yuca com o <i>Id da Application</i> preenchido. Cada negócio conta uma vez, na data do checkout no site (ou, sem ela, na 1ª vez que o Id foi preenchido).</div>
+            <div><b>O que não conta</b> — erro de renovação (foi de Lead Novo direto para Perdido) e teste do time (contato da Yuca/360 com o nome da própria pessoa), a não ser que a unidade tenha virado Ganho.</div>
+            <div><b>Conversões</b> — razão entre os volumes do mesmo período, não o mesmo lead. <i>Abertas</i>: hoje entre Lead Novo e Elegível. <b>Histórico do Pipedrive</b>: checkout ou Id/Link, uma por pessoa por mês.</div>
+          </div>
+        </details>
+        <div class="kpis" id="kpis-apps"></div>
+        <p class="muted small section-note" id="apps-note"></p>
+        <div class="grid">
+          <div class="card span-2"><h2>Applications</h2><p class="muted small">Pela data da application</p><div class="chart"><canvas id="c-apps"></canvas></div></div>
+          <div class="card span-2"><h2>Conversão Lead → Application</h2><p class="muted small">Applications ÷ leads criados no mesmo dia, semana ou mês</p><div class="chart"><canvas id="c-apps-conv"></canvas></div></div>
+          <div class="card span-2"><h2>Por período</h2><div class="table-wrap matrix-wrap"><table id="t-apps"></table></div></div>
+          <div class="card"><h2>Applications abertas, por etapa</h2><p class="muted small">Foto de hoje, só HubSpot</p><div class="chart"><canvas id="c-apps-abertas"></canvas></div></div>
+          <div class="card"><h2>Por responsável</h2><p class="muted small">No período selecionado</p><div class="chart"><canvas id="c-apps-resp"></canvas></div></div>
+          <div class="card span-2"><h2>Últimas applications</h2><div class="table-wrap"><table id="t-apps-ultimas"></table></div></div>
         </div>
       </section>
 

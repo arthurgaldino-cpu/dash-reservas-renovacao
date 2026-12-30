@@ -2,7 +2,8 @@
 // Roda no GitHub Actions (Node 20+, sem dependências).
 //
 // Variáveis de ambiente:
-//   HUBSPOT_TOKEN           token do Private App (escopos: crm.objects.deals.read, crm.objects.owners.read)
+//   HUBSPOT_TOKEN           token do Private App (escopos: crm.objects.deals.read, crm.objects.owners.read
+//                           e, para achar applications de teste, crm.objects.contacts.read)
 //   SUPABASE_URL            https://xxxx.supabase.co
 //   SUPABASE_SERVICE_KEY    service_role key (secreta! só no GitHub Secrets)
 //   PIPELINE_IDS            opcional, ids separados por vírgula (padrão abaixo)
@@ -170,7 +171,7 @@ async function fetchDeals() {
 
 // Histórico de etapa e da application (para o funil de conversão).
 // Guarda a 1ª vez que o negócio entrou em CADA etapa (stage_first) e a 1ª vez
-// que ganhou Id ou Link da application. A batch read aceita 50 por chamada com histórico.
+// que ganhou Id da application. A batch read aceita 50 por chamada com histórico.
 async function fetchMilestones(ids) {
   const out = new Map();
   for (let i = 0; i < ids.length; i += 50) {
@@ -179,7 +180,7 @@ async function fetchMilestones(ids) {
       body: JSON.stringify({
         inputs: ids.slice(i, i + 50).map((id) => ({ id })),
         properties: ['dealstage'],
-        propertiesWithHistory: ['dealstage', 'auto_id_da_application', 'link_da_application', 'auto_application_produto_selecionado'],
+        propertiesWithHistory: ['dealstage', 'auto_id_da_application'],
       }),
     });
     for (const d of data.results) {
@@ -194,11 +195,10 @@ async function fetchMilestones(ids) {
         if (!stage_first[e.value] || t < stage_first[e.value]) stage_first[e.value] = t;
       }
       for (const k of Object.keys(stage_first)) stage_first[k] = new Date(stage_first[k]).toISOString();
-      const appTs = [first(h.auto_id_da_application, (v) => !!v), first(h.link_da_application, (v) => !!v)].filter(Boolean);
+      const idAt = first(h.auto_id_da_application, (v) => !!v);
       const m = {
         stage_first,
-        _produto: first(h.auto_application_produto_selecionado, (v) => !!v),
-        application_at: appTs.length ? new Date(Math.min(...appTs)).toISOString() : null,
+        _id_at: idAt ? new Date(idAt).toISOString() : null,
       };
       for (const [col, stages] of Object.entries(MILESTONES)) {
         const ts = stages.map((st) => stage_first[st]).filter(Boolean).map((x) => new Date(x).getTime());
@@ -246,7 +246,7 @@ function toRow(d, syncedAt) {
     renovacao_prazo: p.renovacao_prazo || null,
     renovacao_mensalidade: num(p.valor_da_mensalidade_acordada__renovacao),
     renovacao_desconto: num(p.renovacao_desconto),
-    // calculado em applicationOf (precisa do histórico)
+    // calculado em marcarApplications (precisa do histórico e dos contatos)
     has_application: false,
     _checkout: safeTs(p.auto_fluxo_checkout),
     pipedrive_id: p.pipedrive_deal_id ? String(p.pipedrive_deal_id) : null,
@@ -261,20 +261,79 @@ function toRow(d, syncedAt) {
   };
 }
 
-// Quando o negócio virou application (e se virou).
-// - Nascido no HubSpot: Id/Link da application preenchido ou produto escolhido. Só ter iniciado
-//   o checkout não conta. Data = a mais antiga entre isso e o checkout.
-// - Importado do Pipedrive: regra do Pipedrive, em que o fluxo de checkout já conta. O produto não
-//   conta sozinho, porque veio preenchido na carga de 16/11 (não é uma escolha nova).
-export function applicationOf({ pipedrive_id, application_at, _checkout, _produto }) {
-  const at = [application_at];
-  if (pipedrive_id) at.push(_checkout);
-  else {
-    if (_produto) at.push(new Date(_produto).toISOString());
-    if (at.some(Boolean)) at.push(_checkout);
+// ---- Applications (regras do time para o Funil de Vendas Yuca)
+// Application = negócio com auto_id_da_application preenchido; cada negócio conta uma vez.
+// Data = auto_fluxo_checkout; se vazio, a 1ª vez que o Id foi preenchido.
+// Não contam:
+//  - erro de renovação: o negócio foi de Lead Novo direto para Perdido;
+//  - teste do time: contato @yuca.live/@360suites e o negócio ainda com o nome da própria pessoa,
+//    a não ser que a unidade daquela application esteja num negócio em Ganho.
+const LEAD_NOVO = '1481814585';
+const PERDIDO = '1481115753';
+const TIME = /@yuca\.live$|@360suites\./i;
+const palavras = (v) => String(v || '').normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase().split(/[^a-z0-9]+/).filter(Boolean);
+const unidade = (v) => palavras(v).join(' ');
+
+// O nome do negócio é o da pessoa dona do e-mail? ("Camila" ou "Camila Menezes" = camila.menezes@)
+export function nomeBateComEmail(nome, email) {
+  const n = palavras(nome), e = palavras(String(email).split('@')[0]);
+  if (!n.length || !e.length) return false;
+  return n.every((x) => e.includes(x)) || e.every((x) => n.includes(x));
+}
+
+export function classificarApplication(d, emails, unidadesGanhas) {
+  if (!d.raw.auto_id_da_application) return { at: null, fora: null };
+  const etapas = Object.keys(d.stage_first || {});
+  if (d.stage_id === PERDIDO && etapas.every((e) => e === LEAD_NOVO || e === PERDIDO)) return { at: null, fora: 'renovacao' };
+  const doTime = emails.some((e) => TIME.test(e) && nomeBateComEmail(d.deal_name, e));
+  if (doTime && d.stage_id !== GANHO && !unidadesGanhas.has(unidade(d.raw.auto_application_produto_selecionado))) return { at: null, fora: 'teste' };
+  return { at: d._checkout || d._id_at || d.created_at, fora: null };
+}
+
+// E-mails dos contatos de cada negócio (só para achar os testes do time; não são gravados).
+// Precisa do escopo crm.objects.contacts.read no token. Sem ele, usa os e-mails dos responsáveis.
+async function fetchEmails(ids) {
+  const contatos = new Map();
+  for (let i = 0; i < ids.length; i += 100) {
+    const r = await hubspot('/crm/v4/associations/deals/contacts/batch/read', {
+      method: 'POST', body: JSON.stringify({ inputs: ids.slice(i, i + 100).map((id) => ({ id })) }),
+    });
+    for (const x of r.results || []) contatos.set(String(x.from.id), x.to.map((t) => String(t.toObjectId)));
+    await sleep(150);
   }
-  const first = at.filter(Boolean).sort()[0] || null;
-  return { application_at: first, has_application: !!first };
+  const todos = [...new Set([...contatos.values()].flat())];
+  const email = new Map();
+  for (let i = 0; i < todos.length; i += 100) {
+    const r = await hubspot('/crm/v3/objects/contacts/batch/read', {
+      method: 'POST', body: JSON.stringify({ inputs: todos.slice(i, i + 100).map((id) => ({ id })), properties: ['email'] }),
+    });
+    for (const c of r.results || []) if (c.properties.email) email.set(String(c.id), c.properties.email);
+    await sleep(150);
+  }
+  return new Map([...contatos].map(([id, cs]) => [id, cs.map((c) => email.get(c)).filter(Boolean)]));
+}
+
+async function marcarApplications(vendas) {
+  const comId = vendas.filter((d) => d.raw.auto_id_da_application);
+  let emails, reserva = [], aviso = '';
+  try {
+    emails = await fetchEmails(comId.map((d) => d.deal_id));
+  } catch (e) {
+    console.warn('Não consegui ler os contatos, os testes serão achados pelos responsáveis:', e.message.slice(0, 200));
+    emails = new Map();
+    reserva = (await supabase('owners?select=email')).map((o) => o.email)
+      .filter((e) => e && palavras(e.split('@')[0]).length > 1); // sem o contato, só nome e sobrenome iguais
+    aviso = ' (sem acesso aos contatos)';
+  }
+  const ganhas = new Set(vendas.filter((d) => d.stage_id === GANHO).map((d) => unidade(d.raw.auto_application_produto_selecionado)).filter(Boolean));
+  const fora = { teste: 0, renovacao: 0 };
+  for (const d of vendas) {
+    const c = classificarApplication(d, emails.get(d.deal_id) || (palavras(d.deal_name).length > 1 ? reserva : []), ganhas);
+    if (c.fora) fora[c.fora] += 1;
+    d.application_at = c.at;
+    d.has_application = !!c.at;
+  }
+  return `applications fora da conta: ${fora.teste} de teste${aviso}, ${fora.renovacao} de erro de renovação`;
 }
 
 async function main() {
@@ -289,9 +348,9 @@ async function main() {
     if (deals.length === 0) throw new Error('HubSpot devolveu 0 negócios — abortando para não apagar o banco');
     const vendas = deals.filter((d) => d.pipeline_id === VENDAS_PIPELINE);
     const milestones = await fetchMilestones(vendas.map((d) => d.deal_id));
+    for (const d of vendas) Object.assign(d, milestones.get(d.deal_id) || {});
+    const resumoApps = await marcarApplications(vendas);
     for (const d of vendas) {
-      Object.assign(d, milestones.get(d.deal_id) || {});
-      Object.assign(d, applicationOf(d));
       // Reserva só conta se o negócio está em Ganho hoje. Quem passou por Ganho e voltou
       // de etapa (erro) ou foi para Perdido deixa de contar como reserva — e a passagem por
       // Ganho também não conta como "chegou" em Análise de crédito/Elegível.
@@ -303,7 +362,7 @@ async function main() {
         d.reserva_at = null;
       }
     }
-    for (const d of deals) { delete d._checkout; delete d._produto; }
+    for (const d of deals) { delete d._checkout; delete d._id_at; }
     await upsert('deals', deals, 'deal_id');
 
     // Remove negócios apagados no HubSpot ou que saíram dos funis
@@ -326,10 +385,10 @@ async function main() {
 
     await supabase(`sync_runs?id=eq.${run.id}`, {
       method: 'PATCH',
-      body: { status: 'ok', finished_at: new Date().toISOString(), deals_synced: deals.length, message: `${owners} owners` },
+      body: { status: 'ok', finished_at: new Date().toISOString(), deals_synced: deals.length, message: `${owners} owners · ${resumoApps}` },
       prefer: 'return=minimal',
     });
-    console.log(`OK: ${deals.length} negócios, ${owners} owners, foto de ${date}`);
+    console.log(`OK: ${deals.length} negócios, ${owners} owners, foto de ${date}, ${resumoApps}`);
   } catch (err) {
     await supabase(`sync_runs?id=eq.${run.id}`, {
       method: 'PATCH',

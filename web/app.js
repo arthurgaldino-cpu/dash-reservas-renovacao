@@ -121,6 +121,12 @@ async function loadPipedrive() {
     const created = (r) => (r._r ? r._r.s0 : new Date(r.created_at).getTime());
     const beforeCut = rows.filter((r) => created(r) < cutoff);
     const fresh = beforeCut.filter((r) => !migrated.has(String(r.pipedrive_id)));
+    const noHubspot = new Map(data.deals.filter((d) => d.pipedrive_id && !d.application_at).map((d) => [d.pipedrive_id, d]));
+    for (const r of rows) {
+      const d = noHubspot.get(String(r.pipedrive_id));
+      const app = r._r ? r._r.app : ms(r.application_at);
+      if (d && r.has_application && app != null && app < cutoff) d._appAntiga = app;
+    }
     fresh.forEach((r) => (r._src = 'pipedrive'));
     data.deals.push(...fresh);
     indexData();
@@ -174,13 +180,14 @@ function personKey(name) {
   return n.includes(' ') && !/^pipedrive \d+$/.test(n) ? n : null;
 }
 
+// Só no Pipedrive (no HubSpot o sync já aplica as regras do time, um por negócio).
 // Uma application por pessoa por mês: a mesma pessoa pode abrir vários negócios (um por tentativa).
 // Fica o negócio que foi mais longe, com a data da 1ª application dela no mês. Reservas nunca são
 // descartadas. Nomes com "teste" não contam. Os repetidos continuam na visão Geral, como leads.
 function dedupeApplications() {
   const groups = new Map();
   for (const d of data.deals) {
-    if (!d._r || !d.has_application) continue;
+    if (!d._r || !d.has_application || d._src !== 'pipedrive') continue;
     if (d._app0 === undefined) d._app0 = d._r.app;
     d._r.app = d._app0;
     d._appRepetida = /\bteste\b/i.test(d.deal_name || '') && d._r.s6 == null;
@@ -198,6 +205,14 @@ function dedupeApplications() {
     g.forEach((d, i) => { d._appRepetida = i > 0 && d._r.s6 == null; });
     g[0]._r.app = first;
   }
+  for (const d of data.deals) if (d._appRepetida) d._r.app = null;
+}
+
+// Negócio migrado conta pelo HubSpot, mas a application antiga (antes da migração) só existe no
+// Pipedrive: ela vale quando a Fonte inclui o Pipedrive.
+function comApplication(d) {
+  if (d._appAntiga) d._r.app = $('f-fonte').value === 'all' ? d._appAntiga : null;
+  return d._r?.app != null;
 }
 
 // ---------------------------------------------------------------- filters
@@ -409,9 +424,16 @@ function computeMatrix(deals, chain, visao, grao, start, end) {
 
 function segmentDeals() {
   const deals = filtered('reservas');
-  if (ui.recorte === 'com') return deals.filter((d) => d.has_application && !d._appRepetida);
-  if (ui.recorte === 'sem') return deals.filter((d) => !d.has_application);
+  deals.forEach(comApplication);
+  if (ui.recorte === 'com') return deals.filter(comApplication);
+  if (ui.recorte === 'sem') return deals.filter((d) => !comApplication(d) && !d._appRepetida);
   return deals;
+}
+
+// Opções do De/Para. Na visão Geral entra também a Application, que não é uma etapa do funil
+// (acontece em qualquer ponto): por isso fica só aqui, e não nos cartões e na tabela por etapa.
+function stepsFor(recorte, chain) {
+  return recorte === 'geral' ? [chain[0], { key: 'app', label: 'Application' }, ...chain.slice(1)] : chain;
 }
 
 const ratio = (a, b) => (b ? a / b : null);
@@ -431,10 +453,15 @@ function fillStepSelects(chain) {
 function renderReservas() {
   const deals = segmentDeals();
   const chain = chainFor(ui.recorte);
-  fillStepSelects(chain);
+  const steps = stepsFor(ui.recorte, chain);
+  fillStepSelects(steps);
   const { start, end, prevStart, prevEnd } = periodRange();
   const M = computeMatrix(deals, chain, ui.visao, ui.grao, start, end);
   const P = computeMatrix(deals, chain, ui.visao, ui.grao, prevStart, prevEnd);
+  // De → Para. Na safra só entram os leads que chegaram no "De": a Application não é uma etapa,
+  // então dá para estar em Análise de crédito sem ter uma.
+  const base = ui.visao === 'safra' ? deals.filter((d) => d._r?.[steps[ui.de].key] != null) : deals;
+  const S = computeMatrix(base, steps, ui.visao, ui.grao, start, end);
   const safra = ui.visao === 'safra';
   const grao = { dia: 'dia', semana: 'semana', mes: 'mês' }[ui.grao];
   const recorteTxt = { geral: 'todos os leads', com: 'leads com application', sem: 'leads sem application' }[ui.recorte];
@@ -453,10 +480,11 @@ function renderReservas() {
 
   // ---- conversão ao longo do tempo (De → Para)
   const de = ui.de, para = ui.para;
+  const nomeDe = steps[ui.de].label, nomePara = steps[ui.para].label;
   const labels = M.buckets.map((b) => bucketLabel(b, ui.grao));
-  const conv = M.counts.map((row) => ratio(row[para], row[de]));
-  const totalConv = ratio(M.totals[para], M.totals[de]);
-  $('conv-sub').textContent = `${chain[de].label} → ${chain[para].label}, por ${grao} · ${safra ? 'safra' : 'produção'} · total do período: ${fmtPct(totalConv)}` +
+  const conv = S.counts.map((row) => ratio(row[para], row[de]));
+  const totalConv = ratio(S.totals[para], S.totals[de]);
+  $('conv-sub').textContent = `${nomeDe} → ${nomePara}, por ${grao} · ${safra ? 'safra' : 'produção'} · total do período: ${fmtPct(totalConv)}` +
     (safra ? ' · safras recentes ainda maturando' : '');
   draw('c-conv', {
     type: 'line',
@@ -470,7 +498,7 @@ function renderReservas() {
           title: (it) => bucketLabel(M.buckets[it[0].dataIndex], ui.grao, true),
           label: (it) => {
             if (it.datasetIndex === 1) return `Média do período: ${fmtPct(totalConv)}`;
-            const row = M.counts[it.dataIndex];
+            const row = S.counts[it.dataIndex];
             return `${fmtPct(conv[it.dataIndex])} · ${fmtInt(row[para])} de ${fmtInt(row[de])}`;
           } } } },
       scales: { ...baseOptions().scales, y: { ...baseOptions().scales.y, ticks: { color: css('--text-secondary'), callback: (v) => `${v}%` } } },
@@ -479,13 +507,13 @@ function renderReservas() {
 
   // ---- volume (De e Para)
   $('vol-sub').textContent = safra
-    ? `Tamanho da safra (${chain[de].label}) e quantos dela chegaram em ${chain[para].label}, por ${grao}`
-    : `Leads que chegaram em ${chain[de].label} e em ${chain[para].label}, por ${grao}`;
+    ? `Tamanho da safra (${nomeDe}) e quantos dela chegaram em ${nomePara}, por ${grao}`
+    : `Leads que chegaram em ${nomeDe} e em ${nomePara}, por ${grao}`;
   draw('c-vol', {
     type: 'bar',
     data: { labels, datasets: [
-      { label: chain[de].label, data: M.counts.map((r) => r[de]), ...bar(css('--series-1')), maxBarThickness: 16 },
-      { label: chain[para].label, data: M.counts.map((r) => r[para]), ...bar(css('--series-2')), maxBarThickness: 16 },
+      { label: nomeDe, data: S.counts.map((r) => r[de]), ...bar(css('--series-1')), maxBarThickness: 16 },
+      { label: nomePara, data: S.counts.map((r) => r[para]), ...bar(css('--series-2')), maxBarThickness: 16 },
     ] },
     options: baseOptions({
       plugins: { ...baseOptions().plugins, legend: { ...baseOptions().plugins.legend, display: true, position: 'top', align: 'start' },
@@ -570,7 +598,7 @@ function renderReservas() {
     { h: 'Lead', v: (d) => `<a href="${dealLink(d)}" target="_blank" rel="noopener">${esc(d.deal_name)}</a>` },
     { h: 'Etapa atual', v: (d) => esc(d._stage) },
     { h: 'Dias na etapa', num: true, v: (d) => { const n = Math.floor((today - new Date(d._since)) / DAY); return `<span class="pill ${n >= 7 ? 'urgent' : ''}">${n}</span>`; } },
-    { h: 'Application', v: (d) => (d.has_application ? 'Sim' : 'Não') },
+    { h: 'Application', v: (d) => (comApplication(d) ? 'Sim' : 'Não') },
     { h: 'Prédio', v: (d) => esc(d.predio || '—') },
     { h: 'Responsável', v: (d) => esc(data.ownerMap.get(d.owner_id) || '—') },
   ], hot.slice(0, 30), 'Ninguém em análise de crédito ou elegível agora.');
@@ -604,6 +632,90 @@ function bindReservasControls() {
   }
   $('f-de').addEventListener('change', (e) => { ui.de = Number(e.target.value); if (ui.para <= ui.de) ui.para = ui.de + 1; render(); });
   $('f-para').addEventListener('change', (e) => { ui.para = Number(e.target.value); render(); });
+}
+
+// ---------------------------------------------------------------- Applications
+let appGrao = 'dia';
+const ABERTAS = VENDAS_STAGES.slice(0, 6); // de Lead Novo a Elegível
+
+function renderApplications() {
+  const deals = filtered('reservas');
+  deals.forEach(comApplication);
+  const chain = [{ key: 's0', label: 'Leads' }, { key: 'app', label: 'Applications' }, { key: 's6', label: 'Reservas' }];
+  const { start, end, prevStart, prevEnd } = periodRange();
+  const conta = (a, b) => computeMatrix(deals, chain, 'producao', 'mes', a, b).totals;
+  const [leads, apps, reservas] = conta(start, end);
+  const [leadsAnt, appsAnt, reservasAnt] = conta(prevStart, prevEnd);
+  const hoje = new Date();
+  const [, appsMes, reservasMes] = conta(new Date(hoje.getFullYear(), hoje.getMonth(), 1), new Date(startOfDay(hoje).getTime() + DAY));
+  const abertas = deals.filter((d) => d._src === 'hubspot' && d.has_application && ABERTAS.includes(d.stage_id));
+
+  const delta = (n, ant) => (ant ? { diff: n - ant, text: `${fmtInt(ant)} no período anterior` } : null);
+  const deltaPct = (n, ant) => (n == null || ant == null ? null : { diff: n - ant, text: `${fmtPct(ant)} no período anterior` });
+  $('kpis-apps').innerHTML = [
+    kpi('Applications no período', fmtInt(apps), delta(apps, appsAnt)),
+    kpi('Lead → Application', fmtPct(ratio(apps, leads)), deltaPct(ratio(apps, leads), ratio(appsAnt, leadsAnt))),
+    kpi('Application → Reserva', fmtPct(ratio(reservas, apps)), deltaPct(ratio(reservas, apps), ratio(reservasAnt, appsAnt))),
+    kpi('Applications neste mês', fmtInt(appsMes)),
+    kpi('Conversão deste mês', fmtPct(ratio(reservasMes, appsMes))),
+    kpi('Applications abertas hoje', fmtInt(abertas.length)),
+  ].join('');
+  const fora = (data.lastRun?.message || '').split(' · ').find((x) => x.startsWith('applications fora da conta'));
+  $('apps-note').textContent = `Leads: ${fmtInt(leads)} · Reservas: ${fmtInt(reservas)} no período.` + (fora ? ` HubSpot, ${fora}.` : '');
+
+  const M = computeMatrix(deals, chain, 'producao', appGrao, start, end);
+  const labels = M.buckets.map((b) => bucketLabel(b, appGrao));
+  const titulo = { title: (it) => (it.length ? bucketLabel(M.buckets[it[0].dataIndex], appGrao, true) : '') };
+  const o = baseOptions();
+  draw('c-apps', {
+    type: 'bar',
+    data: { labels, datasets: [{ label: 'Applications', data: M.counts.map((r) => r[1]), ...bar(css('--series-1')) }] },
+    options: baseOptions({ plugins: { ...o.plugins, tooltip: { ...o.plugins.tooltip, callbacks: titulo } } }),
+  });
+  draw('c-apps-conv', {
+    type: 'line',
+    data: { labels, datasets: [{ label: 'Lead → Application', data: M.counts.map((r) => ratio(r[1], r[0])), borderColor: css('--series-1'), backgroundColor: css('--series-1'), borderWidth: 2, pointRadius: labels.length > 40 ? 0 : 3, pointHoverRadius: 6, spanGaps: true }] },
+    options: baseOptions({
+      plugins: { ...o.plugins, tooltip: { ...o.plugins.tooltip, callbacks: { ...titulo, label: (it) => { const r = M.counts[it.dataIndex]; return `${fmtPct(it.raw)} · ${fmtInt(r[1])} applications de ${fmtInt(r[0])} leads`; } } } },
+      scales: { ...o.scales, y: { ...o.scales.y, ticks: { color: css('--text-secondary'), callback: (v) => fmtPct(v) } } },
+    }),
+  });
+
+  const nomeGrao = { dia: 'Dia', semana: 'Semana', mes: 'Mês' }[appGrao];
+  table('t-apps', [
+    { h: nomeGrao, v: (r) => esc(r.nome) },
+    { h: 'Leads', num: true, v: (r) => fmtInt(r.c[0]) },
+    { h: 'Applications', num: true, v: (r) => fmtInt(r.c[1]) },
+    { h: 'Lead → Application', num: true, v: (r) => fmtPct(ratio(r.c[1], r.c[0])) },
+    { h: 'Reservas', num: true, v: (r) => fmtInt(r.c[2]) },
+    { h: 'Application → Reserva', num: true, v: (r) => fmtPct(ratio(r.c[2], r.c[1])) },
+  ], [{ nome: 'Total do período', c: M.totals }, ...M.buckets.map((b, i) => ({ nome: bucketLabel(b, appGrao, true), c: M.counts[i] })).reverse()]);
+
+  hbar('c-apps-abertas', ABERTAS.map(stageLabel), ABERTAS.map((id) => abertas.filter((d) => d.stage_id === id).length), 'Applications');
+
+  const s = start.getTime(), e = end.getTime();
+  const noPeriodo = deals.filter((d) => d._r?.app != null && d._r.app >= s && d._r.app < e);
+  const porResp = new Map();
+  for (const d of noPeriodo) { const k = data.ownerMap.get(d.owner_id) || 'Sem responsável'; porResp.set(k, (porResp.get(k) || 0) + 1); }
+  const resp = [...porResp].sort((a, b) => b[1] - a[1]).slice(0, 10);
+  hbar('c-apps-resp', resp.map((r) => r[0]), resp.map((r) => r[1]), 'Applications');
+
+  table('t-apps-ultimas', [
+    { h: 'Data', v: (d) => new Date(d._r.app).toLocaleString('pt-BR', { dateStyle: 'short', timeStyle: 'short' }) },
+    { h: 'Lead', v: (d) => `<a href="${dealLink(d)}" target="_blank" rel="noopener">${esc(d.deal_name)}</a>` },
+    { h: 'Etapa atual', v: (d) => esc(d._stage) },
+    { h: 'Responsável', v: (d) => esc(data.ownerMap.get(d.owner_id) || '—') },
+  ], [...noPeriodo].sort((a, b) => b._r.app - a._r.app).slice(0, 20), 'Nenhuma application no período.');
+}
+
+function bindApplicationsControls() {
+  $('a-grao').addEventListener('click', (e) => {
+    const btn = e.target.closest('button');
+    if (!btn) return;
+    appGrao = btn.dataset.v;
+    $('a-grao').querySelectorAll('button').forEach((b) => b.setAttribute('aria-checked', String(b === btn)));
+    render();
+  });
 }
 
 // ---------------------------------------------------------------- Renovação
@@ -899,12 +1011,13 @@ function renderVisitas() {
 // ---------------------------------------------------------------- app
 function render() {
   $('tab-reservas').hidden = tab !== 'reservas';
+  $('tab-applications').hidden = tab !== 'applications';
   $('tab-renovacao').hidden = tab !== 'renovacao';
   $('tab-visitas').hidden = tab !== 'visitas';
   $('app').dataset.tab = tab;
   document.querySelectorAll('.tabs button').forEach((b) => b.setAttribute('aria-selected', String(b.dataset.tab === tab)));
   try {
-    ({ reservas: renderReservas, renovacao: renderRenovacao, visitas: renderVisitas })[tab]();
+    ({ reservas: renderReservas, applications: renderApplications, renovacao: renderRenovacao, visitas: renderVisitas })[tab]();
   } catch (e) {
     console.error(e);
     showError('Erro ao montar o dashboard: ' + e.message);
@@ -966,6 +1079,7 @@ $('f-period').addEventListener('change', () => {
   render();
 });
 bindReservasControls();
+bindApplicationsControls();
 bindVisitasControls();
 matchMedia('(prefers-color-scheme: dark)').addEventListener('change', () => data && render());
 

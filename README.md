@@ -31,7 +31,7 @@ Enquanto o `web/config.js` não estiver preenchido, o site abre sozinho em modo 
 Precisa ser Super Admin do HubSpot (ou pedir a um).
 1. HubSpot → ⚙️ Configurações → **Integrações → Aplicativos privados** (ou *Development → Legacy apps*) → **Criar app privado**.
 2. Nome: `Dash Reservas & Renovação`.
-3. Escopos (só leitura): `crm.objects.deals.read`, `crm.objects.owners.read`, `crm.schemas.deals.read`.
+3. Escopos (só leitura): `crm.objects.deals.read`, `crm.objects.owners.read`, `crm.schemas.deals.read`, `crm.objects.contacts.read` (só para achar applications de teste do time; sem ele o sync usa os e-mails dos responsáveis).
 4. Crie e **copie o token** (`pat-na1-...`). Não cole em lugar nenhum além do GitHub Secrets.
 
 ### 2. Supabase (banco)
@@ -81,9 +81,12 @@ Controles no topo da aba:
 | Controle | Opções |
 |---|---|
 | **Visão** | *Produção*: conta cada etapa na data em que ela aconteceu (quantas análises de crédito tivemos nesta semana). *Safra*: agrupa os leads pela data da 1ª etapa e mostra até onde aquele grupo chegou até hoje (safras recentes ainda estão maturando). |
-| **Recorte** | *Geral*: todos os leads. *Com application*: no HubSpot, negócio com `[Auto] Id da Application` / `Link da application` preenchido ou `[Auto] [Application] Produto selecionado` (só iniciar o checkout não conta); no Pipedrive, e nos negócios importados dele, também quem passou pelo `[Auto] Fluxo Checkout`. **Cada pessoa conta uma vez por mês**, mesmo com vários negócios: a pessoa é reconhecida pelo nome (nomes de uma palavra só não são juntados), fica o negócio que foi mais longe, reservas nunca são descartadas e nomes com "teste" não contam. A data da application é a mais antiga entre o checkout e o 1º preenchimento do Id/Link; o funil começa na criação da application → Análise de crédito → Elegível → Reserva. *Sem application*: o resto. |
+| **Recorte** | *Geral*: todos os leads. *Com application*: no HubSpot, negócio com `auto_id_da_application` preenchido, um por negócio, na data de `auto_fluxo_checkout` (ou na 1ª vez que o Id foi preenchido). Fora: erro de renovação (Lead Novo direto para Perdido) e teste do time (contato @yuca.live/@360suites com o nome da própria pessoa, salvo se a unidade está em Ganho). No Pipedrive: checkout ou Id/Link, uma por pessoa por mês (pelo nome). Na visão Geral, *Application* aparece no De/Para para ver Lead → Application. Na visão Com application, o funil começa na criação da application → Análise de crédito → Elegível → Reserva. *Sem application*: o resto. |
 | **Agrupar por** | Dia, semana (começa na segunda) ou mês. |
-| **De → Para** | Escolhe as duas etapas do gráfico de conversão. |
+| **De → Para** | Escolhe as duas etapas do gráfico de conversão. Na visão Geral inclui *Application* (Lead → Application). |
+
+**Aba Applications**: applications por dia/semana/mês, Lead → Application (applications ÷ leads criados no período), Application → Reserva, conversão do mês (reservas ÷ applications do mês) e applications abertas hoje (Lead Novo a Elegível).
+
 
 - **Conversão ao longo do tempo**: % De → Para em cada dia/semana/mês, com a média do período tracejada. Passe o mouse para ver "x de y".
 - **Conversão por etapa**: tabela com o volume de cada etapa e a % de uma para a seguinte, por período (mais recente em cima).
